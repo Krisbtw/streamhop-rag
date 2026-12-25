@@ -24,6 +24,8 @@ RUN pip install -r /app/requirements.txt
 COPY app /app/app
 COPY tests /app/tests
 
+ENV PYTHONPATH=/app
+
 RUN mkdir -p /app/data/live_docs /app/eval/results /root/.cache/huggingface/fastembed
 
 EXPOSE 8000
