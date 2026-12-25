@@ -99,7 +99,7 @@ services:
     mem_limit: 768m
     volumes:
       - ./data/live_docs:/app/data/live_docs
-      - ./eval/results:/app/eval/results:ro
+      - ./eval:/app/eval:ro
       - hf_cache:/root/.cache/huggingface
     healthcheck:
       test:

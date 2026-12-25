@@ -43,6 +43,7 @@ data/live_docs/_verify_*.md
 
 # Evaluation transient artifacts (keep .gitkeep)
 eval/results/*.json
+eval/results/*.jsonl
 eval/results/*.md
 !eval/results/.gitkeep
 
