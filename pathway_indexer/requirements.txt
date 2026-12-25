@@ -1,0 +1,10 @@
+# StreamHop Pathway Streaming Hybrid Indexer dependencies.
+# Base pathway==0.35.0 includes DocumentStore, DocumentStoreServer, TantivyBM25,
+# and BruteForceKnn without pulling litellm/langchain/llama-index/boto3 bloat
+# from pathway[xpack-llm] (which also triggers pip backtracking).
+# Lightweight ONNX Runtime embeddings via fastembed (NO PyTorch / sentence-transformers).
+pathway==0.35.0
+fastembed>=0.3.6
+tiktoken>=0.7.0
+pypdf>=4.2.0
+python-dotenv>=1.0.1

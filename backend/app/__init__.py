@@ -1,0 +1,1 @@
+"""StreamHop FastAPI backend package."""

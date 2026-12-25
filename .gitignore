@@ -1,0 +1,58 @@
+# Environment & secrets
+.env
+.env.local
+.env.*.local
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+*.egg-info/
+.Python
+.venv/
+venv/
+env/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Node / Frontend
+node_modules/
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+*.tsbuildinfo
+
+# Local model caches
+.cache/
+hf_cache/
+fastembed_cache/
+*.onnx
+
+# Logs & temporary files
+*.log
+logs/
+tmp/
+*.tmp
+data/live_docs/*.tmp
+data/live_docs/.~*
+data/live_docs/_verify_*.md
+
+# Evaluation transient artifacts (keep .gitkeep)
+eval/results/*.json
+eval/results/*.md
+!eval/results/.gitkeep
+
+# Pathway local cache / persistence
+Cache/
+.pathway/
+
+# IDE & OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini

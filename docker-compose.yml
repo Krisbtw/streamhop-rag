@@ -1,0 +1,132 @@
+services:
+  pathway-indexer:
+    build:
+      context: ./pathway_indexer
+      dockerfile: Dockerfile
+    container_name: streamhop-pathway-indexer
+    restart: unless-stopped
+    ports:
+      - "${PATHWAY_PORT:-8765}:8765"
+    environment:
+      PATHWAY_HOST: "0.0.0.0"
+      PATHWAY_PORT: "8765"
+      LIVE_DOCS_DIR: "/app/data/live_docs"
+      PATHWAY_EMBEDDER_BACKEND: "${PATHWAY_EMBEDDER_BACKEND:-fastembed}"
+      PATHWAY_EMBEDDING_MODEL: "${PATHWAY_EMBEDDING_MODEL:-BAAI/bge-small-en-v1.5}"
+      PATHWAY_EMBEDDING_DIM: "${PATHWAY_EMBEDDING_DIM:-384}"
+      FASTEMBED_CACHE_PATH: "/root/.cache/huggingface/fastembed"
+      FASTEMBED_THREADS: "${FASTEMBED_THREADS:-2}"
+      EMBEDDING_API_BASE_URL: "${EMBEDDING_API_BASE_URL:-}"
+      EMBEDDING_API_KEY: "${EMBEDDING_API_KEY:-}"
+      PATHWAY_CHUNK_TOKENS: "${PATHWAY_CHUNK_TOKENS:-400}"
+      PATHWAY_CHUNK_OVERLAP: "${PATHWAY_CHUNK_OVERLAP:-60}"
+      PATHWAY_AUTOCOMMIT_MS: "${PATHWAY_AUTOCOMMIT_MS:-500}"
+      PATHWAY_BM25_RAM_BUDGET: "${PATHWAY_BM25_RAM_BUDGET:-67108864}"
+      PATHWAY_RESERVED_SPACE: "${PATHWAY_RESERVED_SPACE:-1000}"
+      PATHWAY_WITH_CACHE: "${PATHWAY_WITH_CACHE:-false}"
+      LOG_LEVEL: "${LOG_LEVEL:-INFO}"
+    mem_limit: 900m
+    volumes:
+      - ./data/live_docs:/app/data/live_docs:ro
+      - hf_cache:/root/.cache/huggingface
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8765/v1/statistics', timeout=5).read()",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 120s
+    networks:
+      - streamhop-net
+
+  redis:
+    image: redis:7-alpine
+    container_name: streamhop-redis
+    restart: unless-stopped
+    command:
+      [
+        "redis-server",
+        "--appendonly",
+        "yes",
+        "--maxmemory",
+        "128mb",
+        "--maxmemory-policy",
+        "allkeys-lru",
+      ]
+    mem_limit: 256m
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    networks:
+      - streamhop-net
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: streamhop-backend
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      PATHWAY_URL: "http://pathway-indexer:8765"
+      REDIS_URL: "redis://redis:6379/0"
+      LIVE_DOCS_DIR: "/app/data/live_docs"
+      EVAL_RESULTS_DIR: "/app/eval/results"
+      HF_HOME: "/root/.cache/huggingface"
+      FASTEMBED_CACHE_PATH: "/root/.cache/huggingface/fastembed"
+      FASTEMBED_THREADS: "${FASTEMBED_THREADS:-2}"
+      BACKEND_EMBEDDING_MODEL: "${BACKEND_EMBEDDING_MODEL:-BAAI/bge-small-en-v1.5}"
+      RERANKER_MODEL: "${RERANKER_MODEL:-Xenova/ms-marco-MiniLM-L-6-v2}"
+      ENABLE_CHAOS_TESTING: "${ENABLE_CHAOS_TESTING:-true}"
+      CB_FAILURE_THRESHOLD: "${CB_FAILURE_THRESHOLD:-3}"
+      CB_RECOVERY_SECONDS: "${CB_RECOVERY_SECONDS:-60}"
+    mem_limit: 768m
+    volumes:
+      - ./data/live_docs:/app/data/live_docs
+      - ./eval/results:/app/eval/results
+      - hf_cache:/root/.cache/huggingface
+    depends_on:
+      pathway-indexer:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - streamhop-net
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: streamhop-frontend
+    restart: unless-stopped
+    ports:
+      - "5173:5173"
+    environment:
+      VITE_API_BASE_URL: "${VITE_API_BASE_URL:-http://localhost:8000}"
+    depends_on:
+      - backend
+    networks:
+      - streamhop-net
+
+volumes:
+  hf_cache:
+  redis_data:
+
+networks:
+  streamhop-net:
+    driver: bridge
