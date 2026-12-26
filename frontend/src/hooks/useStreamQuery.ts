@@ -33,6 +33,7 @@ export interface StreamQueryState {
   verificationPassed: boolean | null;
   verificationRevised: boolean;
   cacheHit: boolean;
+  cacheBypassed: boolean;
   cacheSimilarity: number | null;
   error: ErrorPayload | null;
   cancelled: boolean;
@@ -68,6 +69,7 @@ const INITIAL_STATE: StreamQueryState = {
   verificationPassed: null,
   verificationRevised: false,
   cacheHit: false,
+  cacheBypassed: false,
   cacheSimilarity: null,
   error: null,
   cancelled: false,
@@ -152,6 +154,7 @@ export function useStreamQuery() {
         }
         case "cache_check": {
           const payload = item.data as SSEPayloadMap["cache_check"];
+          next.cacheBypassed = Boolean(payload.bypassed);
           next.cacheSimilarity = payload.similarity;
           next.events = [...prev.events, item];
           return next;
@@ -159,6 +162,7 @@ export function useStreamQuery() {
         case "cache_hit": {
           const payload = item.data as SSEPayloadMap["cache_hit"];
           next.cacheHit = true;
+          next.cacheBypassed = false;
           next.cacheSimilarity = payload.similarity;
           next.events = [...prev.events, item];
           return next;

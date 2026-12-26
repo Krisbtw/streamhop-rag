@@ -92,6 +92,7 @@ export default function App() {
               telemetry={state.telemetry}
               route={state.route}
               cacheHit={state.cacheHit}
+              cacheBypassed={state.cacheBypassed}
               cacheSimilarity={state.cacheSimilarity}
               verificationScore={state.verificationScore}
               isStreaming={state.isStreaming}

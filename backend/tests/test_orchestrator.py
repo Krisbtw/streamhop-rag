@@ -473,7 +473,22 @@ async def test_semantic_cache_hit_short_circuits_pipeline() -> None:
         answer="Cached answer [1].",
         mode=QueryMode.AGENTIC,
         route=RouteType.DIRECT,
-        telemetry=Telemetry(request_id="req-old", mode=QueryMode.AGENTIC, route=RouteType.DIRECT),
+        telemetry=Telemetry(
+            request_id="req-old",
+            mode=QueryMode.AGENTIC,
+            route=RouteType.DIRECT,
+            prompt_tokens=120,
+            completion_tokens=45,
+            total_tokens=165,
+            llm_latency_ms=340.0,
+            retrieval_latency_ms=42.0,
+            rerank_latency_ms=28.0,
+            hops_executed=2,
+            rewrites_executed=1,
+            failover_occurred=True,
+            active_provider="primary",
+            active_model="primary-m",
+        ),
     )
     cache = FakeCache(
         hit_result=CacheLookupResult(
@@ -503,8 +518,20 @@ async def test_semantic_cache_hit_short_circuits_pipeline() -> None:
     assert SSEEventType.FINAL_RESPONSE in names
     assert pathway.calls == []
     assert llm.prompts == []
-    assert events[-1].data["telemetry"]["cache_hit"] is True
-    assert events[-1].data["telemetry"]["cache_similarity"] == 0.97
+    telem = events[-1].data["telemetry"]
+    assert telem["cache_hit"] is True
+    assert telem["cache_similarity"] == 0.97
+    assert telem["prompt_tokens"] == 0
+    assert telem["completion_tokens"] == 0
+    assert telem["total_tokens"] == 0
+    assert telem["llm_latency_ms"] == 0.0
+    assert telem["retrieval_latency_ms"] == 0.0
+    assert telem["rerank_latency_ms"] == 0.0
+    assert telem["hops_executed"] == 0
+    assert telem["rewrites_executed"] == 0
+    assert telem["failover_occurred"] is False
+    assert telem["active_provider"] == "redis-cache"
+    assert telem["active_model"] == "semantic-lru"
 
 
 @pytest.mark.asyncio

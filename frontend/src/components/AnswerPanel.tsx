@@ -1,5 +1,5 @@
 import { AlertTriangle, FileText, Loader2, Sparkles } from "lucide-react";
-import { Fragment, useRef } from "react";
+import { Fragment, type ReactNode, useRef } from "react";
 import type {
   Citation,
   ErrorPayload,
@@ -22,12 +22,14 @@ function renderInlineFormatting(
   line: string,
   citations: Citation[],
   activeCitationIndex: number | null,
-  onCiteClick: (index: number) => void
-) {
-  const tokenRegex = /(\[\d+\]|`[^`]+`|\*\*[^*]+\*\*)/g;
+  onCiteClick: (index: number) => void,
+  keyPrefix = ""
+): ReactNode[] {
+  const tokenRegex = /(`[^`]+`|\*\*(?:(?!\*\*).)+\*\*|\[\d+\])/g;
   const parts = line.split(tokenRegex);
 
   return parts.map((part, idx) => {
+    const key = `${keyPrefix}${idx}`;
     const citeMatch = part.match(/^\[(\d+)\]$/);
     if (citeMatch) {
       const citeNum = Number(citeMatch[1]);
@@ -35,7 +37,7 @@ function renderInlineFormatting(
       const isActive = activeCitationIndex === citeNum;
       return (
         <button
-          key={idx}
+          key={key}
           type="button"
           onClick={() => onCiteClick(citeNum)}
           disabled={!exists}
@@ -53,10 +55,10 @@ function renderInlineFormatting(
       );
     }
 
-    if (part.startsWith("`") && part.endsWith("`")) {
+    if (part.startsWith("`") && part.endsWith("`") && part.length >= 2) {
       return (
         <code
-          key={idx}
+          key={key}
           className="rounded border border-slate-700/80 bg-canvas px-1 py-0.5 font-mono text-[12px] text-cyan-200"
         >
           {part.slice(1, -1)}
@@ -64,15 +66,21 @@ function renderInlineFormatting(
       );
     }
 
-    if (part.startsWith("**") && part.endsWith("**")) {
+    if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
       return (
-        <strong key={idx} className="font-semibold text-slate-50">
-          {part.slice(2, -2)}
+        <strong key={key} className="font-semibold text-slate-50">
+          {renderInlineFormatting(
+            part.slice(2, -2),
+            citations,
+            activeCitationIndex,
+            onCiteClick,
+            `${key}-`
+          )}
         </strong>
       );
     }
 
-    return <Fragment key={idx}>{part}</Fragment>;
+    return <Fragment key={key}>{part}</Fragment>;
   });
 }
 

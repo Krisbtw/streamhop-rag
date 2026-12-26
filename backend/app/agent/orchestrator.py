@@ -206,6 +206,17 @@ class AgentOrchestrator:
                             "cache_similarity": lookup.similarity,
                             "index_version": index_version,
                             "total_latency_ms": state.total_latency_ms(),
+                            "prompt_tokens": 0,
+                            "completion_tokens": 0,
+                            "total_tokens": 0,
+                            "llm_latency_ms": 0.0,
+                            "retrieval_latency_ms": 0.0,
+                            "rerank_latency_ms": 0.0,
+                            "hops_executed": 0,
+                            "rewrites_executed": 0,
+                            "failover_occurred": False,
+                            "active_provider": "redis-cache",
+                            "active_model": "semantic-lru",
                         }
                     )
                     cached_response = lookup.response.model_copy(

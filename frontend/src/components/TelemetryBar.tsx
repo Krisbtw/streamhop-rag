@@ -5,6 +5,7 @@ interface TelemetryBarProps {
   telemetry: Telemetry | null;
   route: RouteType | null;
   cacheHit: boolean;
+  cacheBypassed: boolean;
   cacheSimilarity: number | null;
   verificationScore: number | null;
   isStreaming: boolean;
@@ -20,12 +21,14 @@ export function TelemetryBar({
   telemetry,
   route,
   cacheHit,
+  cacheBypassed,
   cacheSimilarity,
   verificationScore,
   isStreaming,
 }: TelemetryBarProps) {
   const activeRoute = telemetry?.route ?? route;
   const isHit = telemetry?.cache_hit ?? cacheHit;
+  const isBypassed = !isHit && cacheBypassed;
   const sim = telemetry?.cache_similarity ?? cacheSimilarity;
   const faith = telemetry?.faithfulness_score ?? verificationScore;
 
@@ -66,8 +69,22 @@ export function TelemetryBar({
         <div className="flex items-center gap-1 text-[10px] uppercase tracking-wider text-slate-500">
           <Database className="h-3 w-3" /> Cache
         </div>
-        <div className={`mt-0.5 font-semibold ${isHit ? "text-emerald-300" : "text-slate-300"}`}>
-          {telemetry || sim !== null ? (isHit ? "HIT" : "MISS") : "—"}
+        <div
+          className={`mt-0.5 font-semibold ${
+            isHit
+              ? "text-emerald-300"
+              : isBypassed
+                ? "text-amber-300"
+                : "text-slate-300"
+          }`}
+        >
+          {isHit
+            ? "HIT"
+            : isBypassed
+              ? "BYPASSED"
+              : telemetry || sim !== null
+                ? "MISS"
+                : "—"}
         </div>
         {sim !== null && (
           <div className="mt-0.5 text-[9px] text-slate-500">
