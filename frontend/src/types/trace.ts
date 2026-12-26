@@ -204,6 +204,21 @@ export interface StreamEventItem<T extends SSEEventType = SSEEventType> {
   data: SSEPayloadMap[T];
 }
 
+export type SpanKind = "control" | "retrieve" | "amber" | "success" | "error";
+
+export interface WaterfallSpan {
+  id: string;
+  event: SSEEventType;
+  label: string;
+  hop?: number;
+  badge?: string;
+  kind: SpanKind;
+  offsetMs: number;
+  durationMs: number;
+  summary: string;
+  details: Record<string, unknown>;
+}
+
 export interface CircuitBreakerStatus {
   provider: string;
   model: string;

@@ -10,6 +10,7 @@ import type {
   SSEPayloadMap,
   StreamEventItem,
   Telemetry,
+  WaterfallSpan,
 } from "../types/trace";
 
 export interface StreamQueryParams {
@@ -22,7 +23,10 @@ export interface StreamQueryParams {
 export interface StreamQueryState {
   isStreaming: boolean;
   requestId: string | null;
+  startedAtMs: number | null;
+  elapsedMs: number;
   events: StreamEventItem[];
+  spans: WaterfallSpan[];
   streamedAnswer: string;
   finalResponse: QueryResponse | null;
   telemetry: Telemetry | null;
@@ -58,7 +62,10 @@ const KNOWN_EVENTS = new Set<SSEEventType>([
 const INITIAL_STATE: StreamQueryState = {
   isStreaming: false,
   requestId: null,
+  startedAtMs: null,
+  elapsedMs: 0,
   events: [],
+  spans: [],
   streamedAnswer: "",
   finalResponse: null,
   telemetry: null,
@@ -75,10 +82,7 @@ const INITIAL_STATE: StreamQueryState = {
   cancelled: false,
 };
 
-function parseSSEBlock(
-  block: string,
-  seq: number
-): StreamEventItem | null {
+function parseSSEBlock(block: string, seq: number): StreamEventItem | null {
   const lines = block.split(/\r?\n/);
   let eventName = "";
   const dataLines: string[] = [];
@@ -114,9 +118,263 @@ function parseSSEBlock(
   };
 }
 
+function buildWaterfallSpan(
+  item: StreamEventItem,
+  arrivalMs: number,
+  prevArrivalMs: number
+): WaterfallSpan | null {
+  const deltaFromPrev = Math.max(0, arrivalMs - prevArrivalMs);
+
+  switch (item.event) {
+    case "cache_check": {
+      const d = item.data as SSEPayloadMap["cache_check"];
+      const duration = Math.max(d.latency_ms || 0, d.bypassed ? 1 : deltaFromPrev);
+      return {
+        id: item.id,
+        event: item.event,
+        label: "cache_check",
+        badge: d.bypassed ? "bypassed" : d.hit ? "hit" : "miss",
+        kind: d.hit ? "success" : d.bypassed ? "amber" : "control",
+        offsetMs: Math.max(0, arrivalMs - duration),
+        durationMs: duration,
+        summary: d.bypassed
+          ? "Cache bypassed"
+          : d.hit
+            ? `Cache HIT (cos=${d.similarity?.toFixed(3) ?? "—"})`
+            : `Cache miss${d.similarity !== null ? ` (best cos=${d.similarity.toFixed(3)})` : ""}`,
+        details: {
+          hit: d.hit,
+          bypassed: d.bypassed,
+          similarity: d.similarity,
+          threshold: d.threshold,
+          index_version: d.index_version,
+        },
+      };
+    }
+    case "cache_hit": {
+      const d = item.data as SSEPayloadMap["cache_hit"];
+      return {
+        id: item.id,
+        event: item.event,
+        label: "cache_hit",
+        badge: `cos ${d.similarity.toFixed(3)}`,
+        kind: "success",
+        offsetMs: Math.max(0, arrivalMs - Math.max(d.latency_ms, 8)),
+        durationMs: Math.max(d.latency_ms, 8),
+        summary: `Served from Redis LRU semantic cache`,
+        details: {
+          cached_query: d.cached_query,
+          similarity: d.similarity,
+          index_version: d.index_version,
+        },
+      };
+    }
+    case "route_selected": {
+      const d = item.data as SSEPayloadMap["route_selected"];
+      const duration = d.latency_ms > 0 ? d.latency_ms : deltaFromPrev;
+      return {
+        id: item.id,
+        event: item.event,
+        label: "route",
+        badge: d.route,
+        kind: "control",
+        offsetMs: Math.max(0, arrivalMs - duration),
+        durationMs: duration,
+        summary: d.reason,
+        details: {
+          route: d.route,
+          reason: d.reason,
+          latency_ms: d.latency_ms,
+        },
+      };
+    }
+    case "plan_created": {
+      const d = item.data as SSEPayloadMap["plan_created"];
+      const duration = d.latency_ms > 0 ? d.latency_ms : Math.max(deltaFromPrev, 1);
+      return {
+        id: item.id,
+        event: item.event,
+        label: "plan",
+        badge: `${d.sub_queries.length}/${d.max_hops} hops`,
+        kind: "control",
+        offsetMs: Math.max(0, arrivalMs - duration),
+        durationMs: duration,
+        summary: `Decomposed into ${d.sub_queries.length} sub-query step(s)`,
+        details: {
+          sub_queries: d.sub_queries,
+          max_hops: d.max_hops,
+        },
+      };
+    }
+    case "retrieval_complete": {
+      const d = item.data as SSEPayloadMap["retrieval_complete"];
+      const duration = d.latency_ms > 0 ? d.latency_ms : deltaFromPrev;
+      return {
+        id: item.id,
+        event: item.event,
+        label: `hop ${d.hop} · retrieve`,
+        hop: d.hop,
+        badge: `${d.chunks_count} chunks`,
+        kind: "retrieve",
+        offsetMs: Math.max(0, arrivalMs - duration),
+        durationMs: duration,
+        summary: d.query_used,
+        details: {
+          query_used: d.query_used,
+          chunks_count: d.chunks_count,
+          chunks: d.chunks.map((c) => ({
+            chunk_id: c.chunk_id,
+            filename: c.filename,
+            rrf_score: Number(c.rrf_score.toFixed(5)),
+            token_count: c.token_count,
+          })),
+        },
+      };
+    }
+    case "rerank_complete": {
+      const d = item.data as SSEPayloadMap["rerank_complete"];
+      const duration = d.latency_ms > 0 ? d.latency_ms : deltaFromPrev;
+      return {
+        id: item.id,
+        event: item.event,
+        label: `hop ${d.hop} · rerank`,
+        hop: d.hop,
+        badge: `top ${d.top_n}`,
+        kind: "amber",
+        offsetMs: Math.max(0, arrivalMs - duration),
+        durationMs: duration,
+        summary: `ONNX cross-encoder selected top ${d.top_n} chunk(s)`,
+        details: {
+          top_n: d.top_n,
+          ranked_chunks: d.chunks.map((c, idx) => ({
+            rank: idx + 1,
+            chunk_id: c.chunk_id,
+            filename: c.filename,
+            rerank_score: c.rerank_score !== null ? Number(c.rerank_score.toFixed(4)) : null,
+            rrf_score: Number(c.rrf_score.toFixed(5)),
+          })),
+        },
+      };
+    }
+    case "rewrite_triggered": {
+      const d = item.data as SSEPayloadMap["rewrite_triggered"];
+      const duration = Math.max(deltaFromPrev, 1);
+      return {
+        id: item.id,
+        event: item.event,
+        label: `hop ${d.hop} · rewrite`,
+        hop: d.hop,
+        badge: `rel ${d.relevance_score.toFixed(2)}`,
+        kind: "amber",
+        offsetMs: Math.max(0, arrivalMs - duration),
+        durationMs: duration,
+        summary: d.rewritten_query,
+        details: {
+          original_query: d.original_query,
+          rewritten_query: d.rewritten_query,
+          relevance_score: d.relevance_score,
+          reason: d.reason,
+        },
+      };
+    }
+    case "llm_failover": {
+      const d = item.data as SSEPayloadMap["llm_failover"];
+      return {
+        id: item.id,
+        event: item.event,
+        label: "llm_failover",
+        badge: d.simulated ? "chaos" : d.circuit_state,
+        kind: "amber",
+        offsetMs: arrivalMs,
+        durationMs: Math.max(deltaFromPrev, 40),
+        summary: `${d.from_model} -> ${d.to_model}`,
+        details: {
+          from_provider: d.from_provider,
+          from_model: d.from_model,
+          to_provider: d.to_provider,
+          to_model: d.to_model,
+          circuit_state: d.circuit_state,
+          simulated: d.simulated,
+          reason: d.reason,
+        },
+      };
+    }
+    case "verification_complete": {
+      const d = item.data as SSEPayloadMap["verification_complete"];
+      const duration = d.latency_ms > 0 ? d.latency_ms : deltaFromPrev;
+      return {
+        id: item.id,
+        event: item.event,
+        label: "verify",
+        badge: `${(d.score * 100).toFixed(0)}%${d.revised ? " rev" : ""}`,
+        kind: d.passed ? "success" : "amber",
+        offsetMs: Math.max(0, arrivalMs - duration),
+        durationMs: duration,
+        summary: d.revised
+          ? "Draft answer revised for grounding"
+          : d.passed
+            ? "Faithfulness audit passed"
+            : "Unsupported claims flagged",
+        details: {
+          score: d.score,
+          passed: d.passed,
+          revised: d.revised,
+          unsupported_claims: d.unsupported_claims,
+        },
+      };
+    }
+    case "final_response": {
+      const d = item.data as SSEPayloadMap["final_response"];
+      const duration = Math.max(deltaFromPrev, 10);
+      return {
+        id: item.id,
+        event: item.event,
+        label: "answer",
+        badge: `${d.response.citations.length} cites`,
+        kind: "control",
+        offsetMs: Math.max(0, arrivalMs - duration),
+        durationMs: duration,
+        summary: `Completed in ${d.telemetry.total_latency_ms.toFixed(0)}ms (${d.telemetry.total_tokens} tokens)`,
+        details: {
+          request_id: d.telemetry.request_id,
+          active_provider: d.telemetry.active_provider,
+          active_model: d.telemetry.active_model,
+          total_tokens: d.telemetry.total_tokens,
+          hops_executed: d.telemetry.hops_executed,
+          rewrites_executed: d.telemetry.rewrites_executed,
+          total_latency_ms: d.telemetry.total_latency_ms,
+        },
+      };
+    }
+    case "error": {
+      const d = item.data as SSEPayloadMap["error"];
+      return {
+        id: item.id,
+        event: item.event,
+        label: "error",
+        badge: d.code,
+        kind: "error",
+        offsetMs: arrivalMs,
+        durationMs: Math.max(deltaFromPrev, 10),
+        summary: d.message,
+        details: {
+          code: d.code,
+          message: d.message,
+          recoverable: d.recoverable,
+        },
+      };
+    }
+    // `hop_started` and `token` are structural markers; omit duplicate rows from waterfall.
+    default:
+      return null;
+  }
+}
+
 export function useStreamQuery() {
   const [state, setState] = useState<StreamQueryState>(INITIAL_STATE);
   const abortRef = useRef<AbortController | null>(null);
+  const startPerfRef = useRef<number>(0);
+  const lastSpanPerfRef = useRef<number>(0);
 
   const cancelQuery = useCallback(() => {
     if (abortRef.current) {
@@ -126,6 +384,7 @@ export function useStreamQuery() {
         ...prev,
         isStreaming: false,
         cancelled: true,
+        elapsedMs: Math.round(performance.now() - startPerfRef.current),
       }));
     }
   }, []);
@@ -139,17 +398,29 @@ export function useStreamQuery() {
   }, []);
 
   const applyEvent = useCallback((item: StreamEventItem) => {
+    const nowPerf = performance.now();
+    const arrivalMs = Math.max(0, Math.round(nowPerf - startPerfRef.current));
+    const prevArrivalMs = Math.max(0, Math.round(lastSpanPerfRef.current - startPerfRef.current));
+
+    const span = item.event === "token" ? null : buildWaterfallSpan(item, arrivalMs, prevArrivalMs);
+    if (span) {
+      lastSpanPerfRef.current = nowPerf;
+    }
+
     setState((prev) => {
       const next: StreamQueryState = {
         ...prev,
         requestId: item.request_id || prev.requestId,
+        elapsedMs: arrivalMs,
       };
+      if (span) {
+        next.spans = [...prev.spans, span];
+      }
 
       switch (item.event) {
         case "token": {
           const payload = item.data as SSEPayloadMap["token"];
           next.streamedAnswer = prev.streamedAnswer + (payload.text || "");
-          // Keep token deltas out of the visual trace list so timeline stays readable.
           return next;
         }
         case "cache_check": {
@@ -197,6 +468,7 @@ export function useStreamQuery() {
           next.citations = payload.response.citations || prev.citations;
           next.route = payload.response.route ?? prev.route;
           next.streamedAnswer = payload.response.answer;
+          next.elapsedMs = Math.round(payload.telemetry.total_latency_ms || arrivalMs);
           next.isStreaming = false;
           next.events = [...prev.events, item];
           return next;
@@ -223,10 +495,14 @@ export function useStreamQuery() {
       }
       const controller = new AbortController();
       abortRef.current = controller;
+      const started = performance.now();
+      startPerfRef.current = started;
+      lastSpanPerfRef.current = started;
 
       setState({
         ...INITIAL_STATE,
         isStreaming: true,
+        startedAtMs: Date.now(),
       });
 
       let seq = 0;
@@ -292,7 +568,6 @@ export function useStreamQuery() {
           }
         }
 
-        // Flush any trailing block without closing double newline.
         buffer += decoder.decode();
         if (buffer.trim()) {
           try {

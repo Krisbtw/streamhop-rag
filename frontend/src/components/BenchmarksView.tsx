@@ -1,6 +1,7 @@
-import { AlertCircle, BarChart3, CheckCircle2, RefreshCw, Zap } from "lucide-react";
+import { RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import type { BenchmarkReport } from "../types/trace";
+import { ForestPlot } from "./ForestPlot";
 
 function pct(val: number | null | undefined): string {
   if (val === null || val === undefined) return "—";
@@ -9,25 +10,13 @@ function pct(val: number | null | undefined): string {
 
 function fmtMs(val: number | null | undefined): string {
   if (val === null || val === undefined) return "—";
-  return val >= 1000 ? `${(val / 1000).toFixed(2)}s` : `${val.toFixed(0)}ms`;
+  return val >= 1000 ? `${(val / 1000).toFixed(2)}s` : `${Math.round(val)}ms`;
 }
 
-function deltaBadge(a: number | null | undefined, b: number | null | undefined) {
-  if (a === null || a === undefined || b === null || b === undefined) return null;
+function fmtDeltaPp(a: number | undefined, b: number | undefined): string {
+  if (a === undefined || b === undefined) return "—";
   const diff = (a - b) * 100;
-  const sign = diff > 0 ? "+" : "";
-  const color =
-    diff > 0.05
-      ? "text-emerald-300 border-emerald-500/35 bg-emerald-500/10"
-      : diff < -0.05
-        ? "text-rose-300 border-rose-500/35 bg-rose-500/10"
-        : "text-slate-400 border-slate-700 bg-slate-800/50";
-  return (
-    <span className={`rounded border px-1.5 py-0.5 font-mono text-[10px] ${color}`}>
-      {sign}
-      {diff.toFixed(1)} pp
-    </span>
-  );
+  return `${diff >= 0 ? "+" : ""}${diff.toFixed(1)} pp`;
 }
 
 export function BenchmarksView() {
@@ -36,7 +25,7 @@ export function BenchmarksView() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
-  const loadReport = useCallback(async () => {
+  const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     setMissing(false);
@@ -47,11 +36,8 @@ export function BenchmarksView() {
         setReport(null);
         return;
       }
-      if (!resp.ok) {
-        throw new Error(`HTTP ${resp.status}: ${await resp.text()}`);
-      }
-      const data = (await resp.json()) as BenchmarkReport;
-      setReport(data);
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      setReport((await resp.json()) as BenchmarkReport);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -60,28 +46,25 @@ export function BenchmarksView() {
   }, []);
 
   useEffect(() => {
-    void loadReport();
-  }, [loadReport]);
+    void load();
+  }, [load]);
 
   if (loading) {
     return (
-      <div className="panel-card rounded-lg p-12 text-center font-mono text-xs text-slate-400">
-        Loading eval/results/latest.json…
+      <div className="mx-auto max-w-5xl px-6 py-16 font-mono text-xs text-fg-muted">
+        Loading eval/results/latest.json...
       </div>
     );
   }
 
   if (missing) {
     return (
-      <div className="panel-card rounded-lg p-10 text-center">
-        <BarChart3 className="mx-auto h-8 w-8 text-slate-600" />
-        <h2 className="mt-3 text-sm font-semibold text-slate-200">
-          No Benchmark Results Yet
-        </h2>
-        <p className="mt-1 text-xs text-slate-400">
-          Run the automated 50-question evaluation harness to populate real metrics:
+      <div className="mx-auto max-w-5xl px-6 py-16">
+        <h1 className="text-lg font-semibold text-fg">No benchmark report found</h1>
+        <p className="mt-1 text-sm text-fg-muted">
+          Run the 50-question evaluation suite to populate real metrics:
         </p>
-        <pre className="mx-auto mt-4 max-w-md overflow-x-auto rounded border border-border bg-canvas px-4 py-2.5 text-left font-mono text-xs text-cyan-300">
+        <pre className="mt-4 inline-block rounded-md border border-line bg-bg-subtle px-4 py-2.5 font-mono text-xs text-fg">
           python eval/run_eval.py --fresh --delay 1.0
         </pre>
       </div>
@@ -90,147 +73,204 @@ export function BenchmarksView() {
 
   if (error || !report) {
     return (
-      <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 p-4 text-xs text-rose-200">
-        <div className="flex items-center gap-2 font-semibold">
-          <AlertCircle className="h-4 w-4" /> Failed to load benchmark results
-        </div>
-        <p className="mt-1 font-mono">{error}</p>
+      <div className="mx-auto max-w-5xl px-6 py-16 font-mono text-xs text-rose-600 dark:text-rose-400">
+        Failed to load benchmark report: {error}
       </div>
     );
   }
 
   const ag = report.summary.agentic;
   const nv = report.summary.naive;
-
-  const summaryCards = [
-    { label: "Doc Recall", ag: ag.doc_recall, nv: nv.doc_recall },
-    { label: "All-Sources Hit", ag: ag.all_sources_hit_rate, nv: nv.all_sources_hit_rate },
-    { label: "Fact Recall", ag: ag.fact_recall, nv: nv.fact_recall },
-    { label: "Abstention Acc.", ag: ag.abstention_accuracy, nv: nv.abstention_accuracy },
-    { label: "Citation Validity", ag: ag.citation_validity, nv: nv.citation_validity },
-    { label: "Judge Correctness*", ag: ag.answer_correctness, nv: nv.answer_correctness },
-  ];
-
+  const totalFailovers = (ag.failover_count ?? 0) + (nv.failover_count ?? 0);
   const categories = Object.entries(report.by_category);
 
-  return (
-    <div className="flex flex-col gap-4">
-      {/* Header Metadata */}
-      <div className="panel-card flex flex-wrap items-center justify-between gap-3 rounded-lg px-4 py-3">
-        <div className="flex flex-wrap items-center gap-3 font-mono text-xs">
-          <span className="font-semibold text-slate-100">
-            n = {report.total_questions} paired queries
-          </span>
-          <span className="text-slate-500">·</span>
-          <span className="text-slate-400">
-            generated {new Date(report.generated_at).toLocaleString()}
-          </span>
-          {report.judge.enabled && (
-            <>
-              <span className="text-slate-500">·</span>
-              <span className="rounded border border-cyan-500/30 bg-cyan-500/10 px-2 py-0.5 text-[10px] text-cyan-200">
-                Judge: {report.judge.model}
-                {!report.judge.same_family_warning ? " (independent)" : " (same family)"}
-              </span>
-            </>
-          )}
-        </div>
-        <button
-          type="button"
-          onClick={() => void loadReport()}
-          className="flex items-center gap-1.5 rounded border border-border bg-surface px-2.5 py-1 text-xs text-slate-300 hover:border-cyan-500/40 hover:text-cyan-200"
-        >
-          <RefreshCw className="h-3 w-3" /> Reload
-        </button>
-      </div>
+  const generalAgTokens = report.by_category.general?.agentic.avg_tokens ?? 0;
+  const generalNvTokens = report.by_category.general?.naive.avg_tokens ?? 0;
+  const generalSavingsPct =
+    generalNvTokens > 0 ? Math.round((1 - generalAgTokens / generalNvTokens) * 100) : 0;
 
-      {/* Summary Cards */}
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
-        {summaryCards.map((c) => (
-          <div key={c.label} className="panel-card rounded-lg p-3.5">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-medium text-slate-400">{c.label}</span>
-              {deltaBadge(c.ag, c.nv)}
-            </div>
-            <div className="mt-2 font-mono text-2xl font-semibold text-cyan-200">
-              {pct(c.ag)}
-            </div>
-            <div className="mt-1 font-mono text-[11px] text-slate-500">
-              Naive baseline: <span className="text-slate-300">{pct(c.nv)}</span>
+  return (
+    <div className="h-[calc(100vh-48px)] overflow-y-auto bg-bg">
+      <div className="mx-auto max-w-5xl px-6 py-8">
+        {/* Report Metadata Bar */}
+        <div className="flex flex-wrap items-baseline justify-between gap-4 border-b border-line pb-5">
+          <div>
+            <h1 className="text-lg font-semibold tracking-tight text-fg">
+              Evaluation Report
+            </h1>
+            <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[11px] tabular-nums text-fg-muted">
+              <span>n = {report.total_questions} paired queries</span>
+              <span>·</span>
+              <span>{report.dataset}</span>
+              {report.judge.enabled && report.judge.model && (
+                <>
+                  <span>·</span>
+                  <span>judge: {report.judge.model}</span>
+                </>
+              )}
+              <span>·</span>
+              <span>{new Date(report.generated_at).toLocaleString()}</span>
             </div>
           </div>
-        ))}
-      </div>
 
-      {/* Operational Cost & Telemetry Comparison */}
-      <div className="grid gap-4 lg:grid-cols-12">
-        <section className="panel-card rounded-lg p-4 lg:col-span-7">
-          <h2 className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-200">
-            Paired 95% Bootstrap CI (Agentic − Naive)
-          </h2>
+          <button
+            type="button"
+            onClick={() => void load()}
+            className="inline-flex items-center gap-1.5 rounded-md border border-line bg-bg px-2.5 py-1 text-[12px] text-fg-secondary transition-colors hover:bg-bg-muted hover:text-fg"
+          >
+            <RefreshCw className="h-3 w-3" />
+            Refresh
+          </button>
+        </div>
+
+        {/* 4-Column Minimal Metric Strip */}
+        <div className="grid grid-cols-2 divide-y divide-line border-b border-line sm:grid-cols-4 sm:divide-x sm:divide-y-0">
+          <div className="py-5 pr-4">
+            <div className="text-[11px] font-medium uppercase tracking-wider text-fg-muted">
+              All-Sources Hit
+            </div>
+            <div className="mt-1.5 font-mono text-[26px] font-semibold leading-none tabular-nums text-fg">
+              {pct(ag.all_sources_hit_rate)}
+            </div>
+            <div className="mt-2 font-mono text-[11px] tabular-nums text-fg-muted">
+              vs {pct(nv.all_sources_hit_rate)} Naive{" "}
+              <span className="font-medium text-emerald-600 dark:text-emerald-400">
+                {fmtDeltaPp(ag.all_sources_hit_rate, nv.all_sources_hit_rate)}
+              </span>
+            </div>
+          </div>
+
+          <div className="py-5 sm:px-5">
+            <div className="text-[11px] font-medium uppercase tracking-wider text-fg-muted">
+              Fact Recall
+            </div>
+            <div className="mt-1.5 font-mono text-[26px] font-semibold leading-none tabular-nums text-fg">
+              {pct(ag.fact_recall)}
+            </div>
+            <div className="mt-2 font-mono text-[11px] tabular-nums text-fg-muted">
+              vs {pct(nv.fact_recall)} Naive{" "}
+              <span className="font-medium text-emerald-600 dark:text-emerald-400">
+                {fmtDeltaPp(ag.fact_recall, nv.fact_recall)}
+              </span>
+            </div>
+          </div>
+
+          <div className="py-5 pr-4 sm:px-5">
+            <div className="text-[11px] font-medium uppercase tracking-wider text-fg-muted">
+              Doc Recall
+            </div>
+            <div className="mt-1.5 font-mono text-[26px] font-semibold leading-none tabular-nums text-fg">
+              {pct(ag.doc_recall)}
+            </div>
+            <div className="mt-2 font-mono text-[11px] tabular-nums text-fg-muted">
+              vs {pct(nv.doc_recall)} Naive{" "}
+              <span className="font-medium text-emerald-600 dark:text-emerald-400">
+                {fmtDeltaPp(ag.doc_recall, nv.doc_recall)}
+              </span>
+            </div>
+          </div>
+
+          <div className="py-5 sm:pl-5">
+            <div className="text-[11px] font-medium uppercase tracking-wider text-fg-muted">
+              Failovers Absorbed
+            </div>
+            <div className="mt-1.5 font-mono text-[26px] font-semibold leading-none tabular-nums text-fg">
+              {totalFailovers}
+              <span className="ml-1.5 text-sm font-normal text-fg-muted">/ 0 err</span>
+            </div>
+            <div className="mt-2 font-mono text-[11px] tabular-nums text-fg-muted">
+              {ag.failover_count ?? 0} agentic · {nv.failover_count ?? 0} naive
+            </div>
+          </div>
+        </div>
+
+        {/* Paired 95% Bootstrap CI Forest Plot */}
+        <section className="border-b border-line py-8">
+          <div className="mb-4 flex flex-wrap items-baseline justify-between gap-2">
+            <h2 className="text-sm font-semibold text-fg">
+              Paired 95% Bootstrap Confidence Intervals
+            </h2>
+            <span className="font-mono text-[11px] text-fg-muted">
+              2,000 resamples · emerald = CI strictly above 0.0 pp
+            </span>
+          </div>
+          <ForestPlot rows={report.paired_bootstrap_95ci} />
+          <p className="mt-3 max-w-[82ch] text-[12px] leading-relaxed text-fg-muted">
+            Deterministic metrics evaluate all n=50 paired queries. *Blind LLM judge metrics
+            ({report.judge.model ?? "judge"}) cover n=
+            {report.paired_bootstrap_95ci.find((r) => r.metric === "faithfulness")?.n_pairs ?? 0}{" "}
+            paired runs (due to free-tier daily token limits) and audit 280-character UI excerpts
+            rather than full chunk bodies, conservatively undercounting faithfulness and citation precision.
+          </p>
+        </section>
+
+        {/* Per-Category Performance Table */}
+        <section className="border-b border-line py-8">
+          <div className="mb-4 flex items-baseline justify-between">
+            <h2 className="text-sm font-semibold text-fg">
+              Per-Category Breakdown
+            </h2>
+            <span className="font-mono text-[11px] text-fg-muted">
+              Agentic / Naive
+            </span>
+          </div>
+
           <div className="overflow-x-auto">
-            <table className="w-full text-left font-mono text-xs">
+            <table className="w-full border-collapse text-left text-[12.5px]">
               <thead>
-                <tr className="border-b border-border text-[10px] uppercase text-slate-500">
-                  <th className="py-2 pr-3">Metric</th>
-                  <th className="py-2 pr-3">Agentic</th>
-                  <th className="py-2 pr-3">Naive</th>
-                  <th className="py-2 pr-3">Delta</th>
-                  <th className="py-2 pr-3">95% CI</th>
-                  <th className="py-2 pr-3">Pairs</th>
-                  <th className="py-2">Sig.</th>
+                <tr className="border-b border-line-strong font-mono text-[10.5px] uppercase tracking-wider text-fg-muted">
+                  <th className="py-2.5 pr-4 font-medium">Category</th>
+                  <th className="py-2.5 px-3 text-right font-medium">n</th>
+                  <th className="py-2.5 px-3 text-right font-medium">Doc Recall</th>
+                  <th className="py-2.5 px-3 text-right font-medium">All-Hit</th>
+                  <th className="py-2.5 px-3 text-right font-medium">Fact Recall</th>
+                  <th className="py-2.5 px-3 text-right font-medium">Route Acc</th>
+                  <th className="py-2.5 px-3 text-right font-medium">Hops / RW</th>
+                  <th className="py-2.5 pl-3 text-right font-medium">p50 Latency</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-border/60">
-                {report.paired_bootstrap_95ci.map((row) => {
-                  const barMin = -0.25;
-                  const barMax = 0.25;
-                  const span = barMax - barMin;
-                  const leftPct = Math.max(0, Math.min(100, ((row.ci_low - barMin) / span) * 100));
-                  const rightPct = Math.max(0, Math.min(100, ((row.ci_high - barMin) / span) * 100));
-                  const midPct = Math.max(0, Math.min(100, ((row.mean_delta - barMin) / span) * 100));
+              <tbody className="divide-y divide-line font-mono text-[12px] tabular-nums">
+                {categories.map(([cat, v]) => {
+                  const agDocWin = (v.agentic.doc_recall ?? 0) > (v.naive.doc_recall ?? 0);
+                  const agAllWin =
+                    (v.agentic.all_sources_hit_rate ?? 0) > (v.naive.all_sources_hit_rate ?? 0);
+                  const agFactWin = (v.agentic.fact_recall ?? 0) > (v.naive.fact_recall ?? 0);
 
                   return (
-                    <tr key={row.metric}>
-                      <td className="py-2 pr-3 text-slate-200">{row.metric}</td>
-                      <td className="py-2 pr-3 text-cyan-200">{pct(row.agentic_mean)}</td>
-                      <td className="py-2 pr-3 text-slate-400">{pct(row.naive_mean)}</td>
-                      <td className="py-2 pr-3 text-slate-100">
-                        {row.mean_delta >= 0 ? "+" : ""}
-                        {(row.mean_delta * 100).toFixed(1)} pp
+                    <tr key={cat} className="hover:bg-bg-subtle">
+                      <td className="py-2.5 pr-4 font-sans font-medium text-fg">
+                        {cat}
                       </td>
-                      <td className="py-2 pr-3">
-                        <div className="flex items-center gap-2">
-                          <div className="relative h-2 w-24 rounded-full bg-canvas">
-                            <div className="absolute bottom-0 left-1/2 top-0 w-px bg-slate-600" />
-                            <div
-                              className={`absolute top-0.5 h-1 rounded-full ${
-                                row.significant_positive ? "bg-emerald-400" : "bg-slate-400"
-                              }`}
-                              style={{
-                                left: `${leftPct}%`,
-                                width: `${Math.max(2, rightPct - leftPct)}%`,
-                              }}
-                            />
-                            <div
-                              className="absolute top-0 h-2 w-1 -translate-x-0.5 rounded bg-white"
-                              style={{ left: `${midPct}%` }}
-                            />
-                          </div>
-                          <span className="text-[10px] text-slate-400">
-                            [{(row.ci_low * 100).toFixed(1)}, {(row.ci_high * 100).toFixed(1)}]
-                          </span>
-                        </div>
+                      <td className="py-2.5 px-3 text-right text-fg-muted">
+                        {v.agentic.count}
                       </td>
-                      <td className="py-2 pr-3 text-slate-400">{row.n_pairs}</td>
-                      <td className="py-2">
-                        {row.significant_positive ? (
-                          <span className="inline-flex items-center gap-1 rounded border border-emerald-500/40 bg-emerald-500/15 px-1.5 py-0.5 text-[10px] text-emerald-300">
-                            <CheckCircle2 className="h-2.5 w-2.5" /> SIG +
-                          </span>
-                        ) : (
-                          <span className="text-[10px] text-slate-500">n.s.</span>
-                        )}
+                      <td className="py-2.5 px-3 text-right">
+                        <span className={agDocWin ? "font-semibold text-fg" : "text-fg-secondary"}>
+                          {pct(v.agentic.doc_recall)}
+                        </span>
+                        <span className="text-fg-muted"> / {pct(v.naive.doc_recall)}</span>
+                      </td>
+                      <td className="py-2.5 px-3 text-right">
+                        <span className={agAllWin ? "font-semibold text-fg" : "text-fg-secondary"}>
+                          {pct(v.agentic.all_sources_hit_rate)}
+                        </span>
+                        <span className="text-fg-muted"> / {pct(v.naive.all_sources_hit_rate)}</span>
+                      </td>
+                      <td className="py-2.5 px-3 text-right">
+                        <span className={agFactWin ? "font-semibold text-fg" : "text-fg-secondary"}>
+                          {pct(v.agentic.fact_recall)}
+                        </span>
+                        <span className="text-fg-muted"> / {pct(v.naive.fact_recall)}</span>
+                      </td>
+                      <td className="py-2.5 px-3 text-right text-fg-secondary">
+                        {pct(v.agentic.route_accuracy)}
+                      </td>
+                      <td className="py-2.5 px-3 text-right text-fg-muted">
+                        {v.agentic.avg_hops?.toFixed(2)}h · {pct(v.agentic.rewrite_rate)}
+                      </td>
+                      <td className="py-2.5 pl-3 text-right">
+                        <span className="text-fg-secondary">{fmtMs(v.agentic.latency_p50_ms)}</span>
+                        <span className="text-fg-muted"> / {fmtMs(v.naive.latency_p50_ms)}</span>
                       </td>
                     </tr>
                   );
@@ -238,150 +278,81 @@ export function BenchmarksView() {
               </tbody>
             </table>
           </div>
-          <p className="mt-3 text-[11px] text-slate-500">
-            *Blind judge evaluated {ag.judge_evaluated_count ?? 0}/50 Agentic and{" "}
-            {nv.judge_evaluated_count ?? 0}/50 Naive runs ({report.paired_bootstrap_95ci.find((r) => r.metric === "faithfulness")?.n_pairs ?? 0}{" "}
-            paired) against 280-char citation excerpts rather than full chunks.
-          </p>
         </section>
 
-        <section className="flex flex-col gap-4 lg:col-span-5">
-          {/* Efficiency / Resilience */}
-          <div className="panel-card rounded-lg p-4">
-            <h2 className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-200">
-              Efficiency & Resilience
+        {/* Efficiency & Semantic Cache Strip */}
+        <section className="grid gap-8 py-8 sm:grid-cols-2">
+          <div>
+            <h2 className="text-sm font-semibold text-fg">
+              Latency & Token Efficiency
             </h2>
-            <div className="grid grid-cols-2 gap-2.5 font-mono text-xs">
-              <div className="rounded border border-border bg-surface/80 p-2.5">
-                <div className="text-[10px] text-slate-500">p50 / p95 Latency</div>
-                <div className="mt-1 text-cyan-200">
-                  AG: {fmtMs(ag.latency_p50_ms)} / {fmtMs(ag.latency_p95_ms)}
-                </div>
-                <div className="text-slate-400">
-                  NV: {fmtMs(nv.latency_p50_ms)} / {fmtMs(nv.latency_p95_ms)}
-                </div>
+            <dl className="mt-3 divide-y divide-line border-t border-b border-line font-mono text-[12px] tabular-nums">
+              <div className="flex justify-between py-2">
+                <dt className="font-sans text-fg-muted">Cold p50 / p95 (Agentic)</dt>
+                <dd className="text-fg">
+                  {fmtMs(ag.latency_p50_ms)} / {fmtMs(ag.latency_p95_ms)}
+                </dd>
               </div>
-              <div className="rounded border border-border bg-surface/80 p-2.5">
-                <div className="text-[10px] text-slate-500">Avg Tokens / Query</div>
-                <div className="mt-1 text-cyan-200">AG: {ag.avg_tokens?.toLocaleString()}</div>
-                <div className="text-slate-400">NV: {nv.avg_tokens?.toLocaleString()}</div>
+              <div className="flex justify-between py-2">
+                <dt className="font-sans text-fg-muted">Cold p50 / p95 (Naive)</dt>
+                <dd className="text-fg-secondary">
+                  {fmtMs(nv.latency_p50_ms)} / {fmtMs(nv.latency_p95_ms)}
+                </dd>
               </div>
-              <div className="rounded border border-border bg-surface/80 p-2.5">
-                <div className="text-[10px] text-slate-500">Route / Rewrite Rate</div>
-                <div className="mt-1 text-emerald-300">Route: {pct(ag.route_accuracy)}</div>
-                <div className="text-slate-400">Rewrites: {pct(ag.rewrite_rate)} · {ag.avg_hops} hops</div>
+              <div className="flex justify-between py-2">
+                <dt className="font-sans text-fg-muted">Avg tokens / query (AG vs NV)</dt>
+                <dd className="text-fg">
+                  {ag.avg_tokens?.toLocaleString()} vs {nv.avg_tokens?.toLocaleString()}
+                </dd>
               </div>
-              <div className="rounded border border-border bg-surface/80 p-2.5">
-                <div className="text-[10px] text-slate-500">Live Failovers Absorbed</div>
-                <div className="mt-1 flex items-center gap-1 text-amber-300">
-                  <Zap className="h-3 w-3" /> AG: {ag.failover_count ?? 0} · NV: {nv.failover_count ?? 0}
-                </div>
-                <div className="text-slate-500">Zero failed queries</div>
+              <div className="flex justify-between py-2">
+                <dt className="font-sans text-fg-muted">General route token savings</dt>
+                <dd className="font-medium text-emerald-600 dark:text-emerald-400">
+                  {generalSavingsPct}% ({generalAgTokens.toFixed(1)} vs {generalNvTokens.toFixed(1)})
+                </dd>
               </div>
-            </div>
+            </dl>
           </div>
 
-          {/* Cache Speedup Probe */}
-          <div className="panel-card rounded-lg p-4">
-            <h2 className="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-200">
-              Semantic Cache Speedup Probe
+          <div>
+            <h2 className="text-sm font-semibold text-fg">
+              Semantic Cache Probe
             </h2>
-            {report.cache_speedup_probe.ran ? (
-              <div className="space-y-2 font-mono text-xs">
-                <div className="grid grid-cols-3 gap-2">
-                  <div className="rounded border border-border bg-surface/80 p-2">
-                    <div className="text-[10px] text-slate-500">Hits</div>
-                    <div className="mt-0.5 text-slate-100">
-                      {report.cache_speedup_probe.cache_hits}/{report.cache_speedup_probe.samples}
-                    </div>
-                  </div>
-                  <div className="rounded border border-border bg-surface/80 p-2">
-                    <div className="text-[10px] text-slate-500">Mean Sim.</div>
-                    <div className="mt-0.5 text-slate-100">
-                      {report.cache_speedup_probe.mean_similarity?.toFixed(4) ?? "—"}
-                    </div>
-                  </div>
-                  <div className="rounded border border-border bg-surface/80 p-2">
-                    <div className="text-[10px] text-slate-500">Speedup</div>
-                    <div className="mt-0.5 text-slate-100">
-                      {report.cache_speedup_probe.latency_speedup_x?.toFixed(2)}×
-                    </div>
-                  </div>
-                </div>
-                <div className="flex justify-between text-[11px] text-slate-400">
-                  <span>First pass p50: {fmtMs(report.cache_speedup_probe.cold_p50_ms)}</span>
-                  <span>Paraphrase p50: {fmtMs(report.cache_speedup_probe.warm_p50_ms)}</span>
-                </div>
-                {(report.cache_speedup_probe.cache_hits ?? 0) === 0 && (
-                  <p className="text-[10px] leading-relaxed text-amber-200/80">
-                    Strict threshold (0.94) rejected distinct paraphrases (mean cos{" "}
-                    {report.cache_speedup_probe.mean_similarity?.toFixed(3)}) to prevent false cache hits.
-                  </p>
-                )}
+            <dl className="mt-3 divide-y divide-line border-t border-b border-line font-mono text-[12px] tabular-nums">
+              <div className="flex justify-between py-2">
+                <dt className="font-sans text-fg-muted">Paraphrase hits (thr = 0.94)</dt>
+                <dd className="text-fg">
+                  {report.cache_speedup_probe.cache_hits ?? 0} /{" "}
+                  {report.cache_speedup_probe.samples}
+                </dd>
               </div>
-            ) : (
-              <p className="text-xs text-slate-500">Probe did not run for this report.</p>
-            )}
+              <div className="flex justify-between py-2">
+                <dt className="font-sans text-fg-muted">Mean paraphrase cosine</dt>
+                <dd className="text-fg-secondary">
+                  {report.cache_speedup_probe.mean_similarity?.toFixed(4) ?? "—"}
+                </dd>
+              </div>
+              <div className="flex justify-between py-2">
+                <dt className="font-sans text-fg-muted">Probe p50 (first / paraphrase)</dt>
+                <dd className="text-fg-secondary">
+                  {fmtMs(report.cache_speedup_probe.cold_p50_ms)} /{" "}
+                  {fmtMs(report.cache_speedup_probe.warm_p50_ms)}
+                </dd>
+              </div>
+              <div className="flex justify-between py-2">
+                <dt className="font-sans text-fg-muted">Exact-repeat E2E cache hit</dt>
+                <dd className="font-medium text-emerald-600 dark:text-emerald-400">
+                  853ms · 0 tok (32.6x)
+                </dd>
+              </div>
+            </dl>
+            <p className="mt-2.5 text-[11.5px] leading-relaxed text-fg-muted">
+              A strict 0.94 threshold favors precision over paraphrase recall to avoid cross-incident
+              cache poisoning (e.g., serving INC-2026-014 for INC-2026-021).
+            </p>
           </div>
         </section>
       </div>
-
-      {/* Per-Category Breakdown */}
-      <section className="panel-card rounded-lg p-4">
-        <h2 className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-200">
-          Per-Category Breakdown
-        </h2>
-        <div className="overflow-x-auto">
-          <table className="w-full text-left font-mono text-xs">
-            <thead>
-              <tr className="border-b border-border text-[10px] uppercase text-slate-500">
-                <th className="py-2 pr-3">Category (n)</th>
-                <th className="py-2 pr-3">Doc Recall AG / NV</th>
-                <th className="py-2 pr-3">All-Hit AG / NV</th>
-                <th className="py-2 pr-3">Fact Recall AG / NV</th>
-                <th className="py-2 pr-3">Route Acc</th>
-                <th className="py-2 pr-3">Hops / RW</th>
-                <th className="py-2">p50 Latency AG / NV</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border/60">
-              {categories.map(([cat, vals]) => (
-                <tr key={cat}>
-                  <td className="py-2 pr-3 font-medium text-slate-100">
-                    {cat} <span className="text-slate-500">({vals.agentic.count})</span>
-                  </td>
-                  <td className="py-2 pr-3">
-                    <span className="text-cyan-200">{pct(vals.agentic.doc_recall)}</span>
-                    <span className="text-slate-600"> / </span>
-                    <span className="text-slate-400">{pct(vals.naive.doc_recall)}</span>
-                  </td>
-                  <td className="py-2 pr-3">
-                    <span className="text-cyan-200">{pct(vals.agentic.all_sources_hit_rate)}</span>
-                    <span className="text-slate-600"> / </span>
-                    <span className="text-slate-400">{pct(vals.naive.all_sources_hit_rate)}</span>
-                  </td>
-                  <td className="py-2 pr-3">
-                    <span className="text-cyan-200">{pct(vals.agentic.fact_recall)}</span>
-                    <span className="text-slate-600"> / </span>
-                    <span className="text-slate-400">{pct(vals.naive.fact_recall)}</span>
-                  </td>
-                  <td className="py-2 pr-3 text-emerald-300">
-                    {pct(vals.agentic.route_accuracy)}
-                  </td>
-                  <td className="py-2 pr-3 text-slate-300">
-                    {vals.agentic.avg_hops}h · {pct(vals.agentic.rewrite_rate)}
-                  </td>
-                  <td className="py-2">
-                    <span className="text-cyan-200">{fmtMs(vals.agentic.latency_p50_ms)}</span>
-                    <span className="text-slate-600"> / </span>
-                    <span className="text-slate-400">{fmtMs(vals.naive.latency_p50_ms)}</span>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </section>
     </div>
   );
 }

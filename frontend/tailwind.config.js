@@ -1,5 +1,6 @@
 /** @type {import('tailwindcss').Config} */
 export default {
+  darkMode: "class",
   content: ["./index.html", "./src/**/*.{ts,tsx}"],
   theme: {
     extend: {
@@ -16,11 +17,15 @@ export default {
         ],
       },
       colors: {
-        canvas: "#080c12",
-        surface: "#0d131d",
-        panel: "#111926",
-        elevated: "#162032",
-        border: "#1f2b3f",
+        bg: "var(--bg)",
+        "bg-subtle": "var(--bg-subtle)",
+        "bg-muted": "var(--bg-muted)",
+        line: "var(--border)",
+        "line-strong": "var(--border-strong)",
+        fg: "var(--fg)",
+        "fg-secondary": "var(--fg-secondary)",
+        "fg-muted": "var(--fg-muted)",
+        accent: "var(--accent)",
       },
     },
   },

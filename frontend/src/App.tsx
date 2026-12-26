@@ -1,16 +1,21 @@
 import { useCallback, useEffect, useState } from "react";
-import { AnswerPanel } from "./components/AnswerPanel";
 import { BenchmarksView } from "./components/BenchmarksView";
-import { ExecutionTrace } from "./components/ExecutionTrace";
-import { HeaderBar, type AppTab } from "./components/HeaderBar";
-import { LiveDocsView } from "./components/LiveDocsView";
-import { QueryBar } from "./components/QueryBar";
-import { TelemetryBar } from "./components/TelemetryBar";
+import { KnowledgeBaseView } from "./components/KnowledgeBaseView";
+import { TopBar, type AppTab } from "./components/TopBar";
+import { WorkbenchView } from "./components/WorkbenchView";
 import { useStreamQuery } from "./hooks/useStreamQuery";
 import type { QueryMode, SystemHealth } from "./types/trace";
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<AppTab>("workbench");
+  const [isDark, setIsDark] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem("streamhop-theme") === "dark";
+    } catch {
+      return false;
+    }
+  });
+
   const [health, setHealth] = useState<SystemHealth | null>(null);
   const [healthError, setHealthError] = useState<string | null>(null);
   const [isPolling, setIsPolling] = useState(false);
@@ -22,6 +27,20 @@ export default function App() {
   const [activeCitationIndex, setActiveCitationIndex] = useState<number | null>(null);
 
   const { state, runQuery, cancelQuery } = useStreamQuery();
+
+  useEffect(() => {
+    const root = document.documentElement;
+    if (isDark) {
+      root.classList.add("dark");
+    } else {
+      root.classList.remove("dark");
+    }
+    try {
+      localStorage.setItem("streamhop-theme", isDark ? "dark" : "light");
+    } catch {
+      // ignore storage errors
+    }
+  }, [isDark]);
 
   const fetchHealth = useCallback(async () => {
     setIsPolling(true);
@@ -60,71 +79,40 @@ export default function App() {
   }, [query, mode, bypassCache, simulateFailover, runQuery, fetchHealth]);
 
   return (
-    <div className="min-h-screen bg-canvas text-slate-100 telemetry-grid">
-      <HeaderBar
+    <div className="flex min-h-screen flex-col bg-bg text-fg">
+      <TopBar
         activeTab={activeTab}
         onTabChange={setActiveTab}
         health={health}
         healthError={healthError}
         isPolling={isPolling}
+        isDark={isDark}
+        onToggleTheme={() => setIsDark((v) => !v)}
         onRefresh={() => void fetchHealth()}
       />
 
-      <main className="mx-auto max-w-[1440px] px-4 py-5 sm:px-6">
+      <main className="min-h-0 flex-1">
         {activeTab === "workbench" && (
-          <div className="flex flex-col gap-4">
-            <QueryBar
-              query={query}
-              onQueryChange={setQuery}
-              mode={mode}
-              onModeChange={setMode}
-              bypassCache={bypassCache}
-              onBypassCacheChange={setBypassCache}
-              simulateFailover={simulateFailover}
-              onSimulateFailoverChange={setSimulateFailover}
-              isStreaming={state.isStreaming}
-              chaosEnabled={health?.chaos_testing_enabled ?? true}
-              onSubmit={handleRun}
-              onCancel={cancelQuery}
-            />
-
-            <TelemetryBar
-              telemetry={state.telemetry}
-              route={state.route}
-              cacheHit={state.cacheHit}
-              cacheBypassed={state.cacheBypassed}
-              cacheSimilarity={state.cacheSimilarity}
-              verificationScore={state.verificationScore}
-              isStreaming={state.isStreaming}
-            />
-
-            <div className="grid gap-4 lg:grid-cols-12">
-              <div className="lg:col-span-7">
-                <AnswerPanel
-                  answer={state.streamedAnswer}
-                  citations={state.citations}
-                  failovers={state.failovers}
-                  error={state.error}
-                  isStreaming={state.isStreaming}
-                  cancelled={state.cancelled}
-                  requestId={state.requestId}
-                  activeCitationIndex={activeCitationIndex}
-                  onSelectCitation={setActiveCitationIndex}
-                />
-              </div>
-
-              <div className="lg:col-span-5">
-                <ExecutionTrace
-                  events={state.events}
-                  isStreaming={state.isStreaming}
-                />
-              </div>
-            </div>
-          </div>
+          <WorkbenchView
+            query={query}
+            onQueryChange={setQuery}
+            mode={mode}
+            onModeChange={setMode}
+            bypassCache={bypassCache}
+            onBypassCacheChange={setBypassCache}
+            simulateFailover={simulateFailover}
+            onSimulateFailoverChange={setSimulateFailover}
+            chaosEnabled={health?.chaos_testing_enabled ?? true}
+            activeCitationIndex={activeCitationIndex}
+            onSelectCitation={setActiveCitationIndex}
+            streamState={state}
+            onSubmit={handleRun}
+            onCancel={cancelQuery}
+          />
         )}
 
         {activeTab === "docs" && (
-          <LiveDocsView onIndexUpdated={() => void fetchHealth()} />
+          <KnowledgeBaseView onIndexUpdated={() => void fetchHealth()} />
         )}
 
         {activeTab === "benchmarks" && <BenchmarksView />}
