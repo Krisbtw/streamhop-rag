@@ -278,3 +278,124 @@ async def test_blind_llm_judge_json_parsing_and_faithfulness_recompute() -> None
     assert result.answer_correctness == 0.75
     assert result.citation_precision == 1.0
     assert "Three of four" in result.rationale
+
+
+@pytest.mark.asyncio
+async def test_blind_llm_judge_uses_1500_max_tokens_and_retries_json_validate_failed() -> None:
+    requests_seen: list[dict[str, object]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content.decode("utf-8"))
+        requests_seen.append(body)
+        if len(requests_seen) == 1:
+            return httpx.Response(
+                400,
+                json={"error": {"code": "json_validate_failed", "message": "schema fail"}},
+            )
+        prose_wrapped = (
+            "Audit complete:\n"
+            + json.dumps(
+                {
+                    "claims_total": 2,
+                    "claims_supported": 2,
+                    "faithfulness": 1.0,
+                    "unsupported_claims": [],
+                    "answer_correctness": 1.0,
+                    "citation_precision": 1.0,
+                    "rationale": "Fully supported.",
+                }
+            )
+            + "\nEnd of audit."
+        )
+        return httpx.Response(
+            200,
+            json={"choices": [{"message": {"content": prose_wrapped}}]},
+        )
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        judge = BlindLLMJudge(
+            JudgeConfig(
+                base_url="https://judge.test/v1",
+                api_key="test-key",
+                model="openai/gpt-oss-120b",
+            ),
+            client=client,
+        )
+        question = BenchmarkQuestion(
+            id="t2",
+            category="single_hop",
+            query="Who owns ledger-core?",
+            expected_route="direct",
+            expected_sources=["sample_architecture.md"],
+            expected_facts=["Team Orion"],
+            reference_answer="Team Orion owns ledger-core.",
+            min_hops=1,
+        )
+        result = await judge.evaluate(
+            question=question,
+            candidate_answer="Team Orion owns ledger-core [1].",
+            citations=[{"index": 1, "filename": "sample_architecture.md", "excerpt": "Team Orion"}],
+        )
+
+    assert len(requests_seen) == 2
+    assert requests_seen[0]["max_tokens"] == 1500
+    assert requests_seen[0]["response_format"] == {"type": "json_object"}
+    assert requests_seen[1]["max_tokens"] == 1500
+    assert "response_format" not in requests_seen[1]
+    assert result.faithfulness == 1.0
+    assert result.answer_correctness == 1.0
+
+
+@pytest.mark.asyncio
+async def test_run_eval_retries_429_and_503_with_backoff(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from eval import run_eval
+
+    attempts = 0
+    sleeps: list[float] = []
+
+    async def fake_sleep(seconds: float) -> None:
+        sleeps.append(seconds)
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            return httpx.Response(429, text="rate limit")
+        if attempts == 2:
+            return httpx.Response(503, text="overloaded")
+        return httpx.Response(
+            200,
+            json={
+                "answer": "Team Orion owns ledger-core [1].",
+                "citations": [{"index": 1, "filename": "sample_architecture.md"}],
+                "route": "direct",
+                "telemetry": {"total_latency_ms": 120.0, "hops_executed": 1, "total_tokens": 50},
+            },
+        )
+
+    monkeypatch.setattr(run_eval.asyncio, "sleep", fake_sleep)
+    question = BenchmarkQuestion(
+        id="t3",
+        category="single_hop",
+        query="Who owns ledger-core?",
+        expected_route="direct",
+        expected_sources=["sample_architecture.md"],
+        expected_facts=["Team Orion"],
+        reference_answer="Team Orion owns ledger-core.",
+        min_hops=1,
+    )
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        rec = await run_eval._run_single_query(
+            client=client,
+            backend_url="http://backend.test",
+            question=question,
+            mode="agentic",
+            judge=None,
+            delay_seconds=0.0,
+        )
+
+    assert attempts == 3
+    assert sleeps == [20.0, 40.0]
+    assert rec["deterministic"]["fact_recall"] == 1.0

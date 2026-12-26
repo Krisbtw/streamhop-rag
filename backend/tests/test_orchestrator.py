@@ -703,3 +703,58 @@ async def test_fastapi_system_health_and_benchmarks_latest(tmp_path: Path) -> No
         r_bench = await client.get("/api/v1/benchmarks/latest")
         assert r_bench.status_code == 200
         assert r_bench.json()["modes"]["streamhop_agentic"]["recall_at_5"] == 0.92
+
+
+@pytest.mark.asyncio
+async def test_reset_request_id_handles_cross_task_value_error() -> None:
+    from app.logging_config import bind_request_id, get_request_id, reset_request_id
+
+    token = bind_request_id("req-cross-task")
+
+    async def _reset_in_other_task() -> None:
+        reset_request_id(token)
+        assert get_request_id() is None
+
+    # Create a separate task context where resetting parent token raises ValueError.
+    import asyncio
+
+    await asyncio.create_task(_reset_in_other_task())
+    reset_request_id(token)
+    assert get_request_id() is None
+
+
+@pytest.mark.asyncio
+async def test_orchestrator_run_closes_stream_on_error() -> None:
+    from app.agent.orchestrator import OrchestratorError
+    from app.schemas.events import ErrorPayload, make_sse_event
+
+    orch = AgentOrchestrator(
+        pathway_client=FakePathway(),  # type: ignore[arg-type]
+        reranker=FakeReranker(),  # type: ignore[arg-type]
+        semantic_cache=FakeCache(),  # type: ignore[arg-type]
+        llm_gateway=ScriptedLLM([]),  # type: ignore[arg-type]
+        settings=_settings(),
+    )
+
+    closed = False
+
+    async def _failing_stream(_request: QueryRequest, *, request_id: str | None = None):
+        nonlocal closed
+        try:
+            yield make_sse_event(
+                SSEEventType.ERROR,
+                request_id or "req-err",
+                ErrorPayload(code="llm_gateway_error", message="boom", recoverable=True),
+            )
+            yield make_sse_event(
+                SSEEventType.ERROR,
+                request_id or "req-err",
+                ErrorPayload(code="unreachable", message="should not reach"),
+            )
+        finally:
+            closed = True
+
+    orch.stream = _failing_stream  # type: ignore[method-assign]
+    with pytest.raises(OrchestratorError, match="boom"):
+        await orch.run(QueryRequest(query="trigger error"))
+    assert closed is True

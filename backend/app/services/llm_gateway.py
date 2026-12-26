@@ -25,6 +25,8 @@ logger = get_logger(__name__)
 _RETRYABLE_STATUS_CODES = frozenset({408, 429, 500, 502, 503, 504})
 _PROVIDER_FAILOVER_STATUS_CODES = frozenset({401, 402, 403, 404})
 _JSON_FENCE_RE = re.compile(r"^```(?:json)?\s*|\s*```$", re.IGNORECASE)
+_REASONING_MODEL_MARKERS = ("gpt-oss", "qwen3")
+_REASONING_MIN_MAX_TOKENS = 1500
 
 FailoverCallback = Callable[[LLMFailoverPayload], Awaitable[None] | None]
 
@@ -63,6 +65,10 @@ class _ProviderCallError(LLMGatewayError):
 
 class _ProviderClientError(LLMGatewayError):
     """Internal error for 4xx client payload errors that should not trip the circuit breaker."""
+
+
+class _JSONValidationFailedError(_ProviderClientError):
+    """Raised on HTTP 400 json_validate_failed so we retry once without response_format."""
 
 
 class LLMUsage(BaseModel):
@@ -442,20 +448,7 @@ class LLMGateway:
             simulate_primary_failure=simulate_primary_failure,
             on_failover=on_failover,
         )
-        cleaned = _JSON_FENCE_RE.sub("", response.content.strip()).strip()
-        try:
-            parsed = json.loads(cleaned)
-        except json.JSONDecodeError as exc:
-            raise LLMGatewayError(
-                f"LLM returned invalid JSON: {exc}",
-                provider=response.provider,
-            ) from exc
-
-        if not isinstance(parsed, dict):
-            raise LLMGatewayError(
-                f"Expected JSON object from LLM, got {type(parsed).__name__}",
-                provider=response.provider,
-            )
+        parsed = _extract_json_object(response.content, provider=response.provider)
         return parsed, response
 
     async def _execute_fallback(
@@ -525,33 +518,53 @@ class LLMGateway:
 
         max_attempts = 1 + self._settings.llm_max_retries
         last_exc: _ProviderCallError | None = None
+        active_response_format = response_format
+        json_format_retried = False
 
         for attempt in range(max_attempts):
-            try:
-                return await self._call_provider_once(
-                    provider=provider,
-                    messages=messages,
-                    temperature=temperature,
-                    max_tokens=max_tokens,
-                    response_format=response_format,
-                )
-            except _ProviderCallError as exc:
-                last_exc = exc
-                if not exc.retryable or attempt >= max_attempts - 1:
-                    raise
+            while True:
+                try:
+                    return await self._call_provider_once(
+                        provider=provider,
+                        messages=messages,
+                        temperature=temperature,
+                        max_tokens=max_tokens,
+                        response_format=active_response_format,
+                    )
+                except _JSONValidationFailedError as exc:
+                    if json_format_retried or active_response_format is None:
+                        raise _ProviderClientError(
+                            str(exc),
+                            provider=provider.name,
+                            status_code=exc.status_code,
+                        ) from exc
+                    json_format_retried = True
+                    active_response_format = None
+                    logger.warning(
+                        "llm_json_validate_retry_without_response_format",
+                        provider=provider.name,
+                        model=provider.model,
+                        reason=str(exc),
+                    )
+                    continue
+                except _ProviderCallError as exc:
+                    last_exc = exc
+                    if not exc.retryable or attempt >= max_attempts - 1:
+                        raise
 
-                delay = self._compute_backoff(attempt, exc.retry_after)
-                logger.warning(
-                    "llm_retry_scheduled",
-                    provider=provider.name,
-                    model=provider.model,
-                    attempt=attempt + 1,
-                    max_attempts=max_attempts,
-                    delay_seconds=round(delay, 3),
-                    status_code=exc.status_code,
-                    reason=str(exc),
-                )
-                await self._sleep(delay)
+                    delay = self._compute_backoff(attempt, exc.retry_after)
+                    logger.warning(
+                        "llm_retry_scheduled",
+                        provider=provider.name,
+                        model=provider.model,
+                        attempt=attempt + 1,
+                        max_attempts=max_attempts,
+                        delay_seconds=round(delay, 3),
+                        status_code=exc.status_code,
+                        reason=str(exc),
+                    )
+                    await self._sleep(delay)
+                    break
 
         assert last_exc is not None
         raise last_exc
@@ -575,8 +588,9 @@ class LLMGateway:
             "messages": messages,
             "temperature": temperature,
         }
-        if max_tokens is not None:
-            payload["max_tokens"] = max_tokens
+        effective_max_tokens = _effective_max_tokens(provider.model, max_tokens)
+        if effective_max_tokens is not None:
+            payload["max_tokens"] = effective_max_tokens
         if response_format is not None:
             payload["response_format"] = response_format
 
@@ -622,8 +636,19 @@ class LLMGateway:
             )
 
         if resp.status_code >= 400:
+            excerpt = _safe_error_excerpt(resp)
+            if (
+                resp.status_code == 400
+                and response_format is not None
+                and "json_validate_failed" in excerpt.lower()
+            ):
+                raise _JSONValidationFailedError(
+                    f"Client HTTP 400 json_validate_failed from {provider.name}: {excerpt}",
+                    provider=provider.name,
+                    status_code=resp.status_code,
+                )
             raise _ProviderClientError(
-                f"Client HTTP {resp.status_code} from {provider.name}: {_safe_error_excerpt(resp)}",
+                f"Client HTTP {resp.status_code} from {provider.name}: {excerpt}",
                 provider=provider.name,
                 status_code=resp.status_code,
             )
@@ -695,6 +720,45 @@ class LLMGateway:
         result = callback(payload)
         if inspect.isawaitable(result):
             await result
+
+
+def _effective_max_tokens(model: str, max_tokens: int | None) -> int | None:
+    if max_tokens is None:
+        return None
+    lowered = model.lower()
+    if any(marker in lowered for marker in _REASONING_MODEL_MARKERS):
+        return max(max_tokens, _REASONING_MIN_MAX_TOKENS)
+    return max_tokens
+
+
+def _extract_json_object(raw_content: str, *, provider: str) -> dict[str, Any]:
+    cleaned = _JSON_FENCE_RE.sub("", raw_content.strip()).strip()
+    parsed: Any = None
+    try:
+        parsed = json.loads(cleaned)
+    except json.JSONDecodeError as first_exc:
+        start = cleaned.find("{")
+        end = cleaned.rfind("}")
+        if 0 <= start < end:
+            try:
+                parsed = json.loads(cleaned[start : end + 1])
+            except json.JSONDecodeError as exc:
+                raise LLMGatewayError(
+                    f"LLM returned invalid JSON: {exc}",
+                    provider=provider,
+                ) from exc
+        else:
+            raise LLMGatewayError(
+                f"LLM returned invalid JSON: {first_exc}",
+                provider=provider,
+            ) from first_exc
+
+    if not isinstance(parsed, dict):
+        raise LLMGatewayError(
+            f"Expected JSON object from LLM, got {type(parsed).__name__}",
+            provider=provider,
+        )
+    return parsed
 
 
 def _is_local_url(url: str) -> bool:

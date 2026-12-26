@@ -390,3 +390,75 @@ async def test_complete_json_parses_fenced_and_rejects_invalid_json() -> None:
 
         with pytest.raises(LLMGatewayError, match="invalid JSON"):
             await gw.complete_json([{"role": "user", "content": "bad"}])
+
+
+@pytest.mark.asyncio
+async def test_reasoning_model_enforces_max_tokens_floor_1500() -> None:
+    seen_max_tokens: list[int] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        payload = json.loads(request.content.decode("utf-8"))
+        seen_max_tokens.append(payload["max_tokens"])
+        return _ok_response('{"ok": true}')
+
+    for model_name, requested, expected in (
+        ("openai/gpt-oss-120b", 160, 1500),
+        ("qwen/qwen3-32b", 300, 1500),
+        ("openai/gpt-oss-120b", 2200, 2200),
+        ("gemini-3.5-flash-lite", 160, 160),
+    ):
+        seen_max_tokens.clear()
+        settings = _make_settings().model_copy(update={"primary_llm_model": model_name})
+        gw, client = _make_gateway(handler, settings=settings)
+        async with client:
+            await gw.complete_json([{"role": "user", "content": "hi"}], max_tokens=requested)
+        assert seen_max_tokens == [expected], f"{model_name} {requested} -> {seen_max_tokens}"
+
+
+@pytest.mark.asyncio
+async def test_complete_json_retries_without_response_format_on_json_validate_failed() -> None:
+    seen_response_formats: list[dict[str, Any] | None] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        payload = json.loads(request.content.decode("utf-8"))
+        seen_response_formats.append(payload.get("response_format"))
+        if len(seen_response_formats) == 1:
+            return httpx.Response(
+                400,
+                json={"error": {"code": "json_validate_failed", "message": "failed to validate"}},
+            )
+        return _ok_response(
+            'Sure, here is the result:\n{"route": "multi_hop", "reason": "chained"}\nDone.'
+        )
+
+    settings = _make_settings(llm_max_retries=0)
+    gw, client = _make_gateway(handler, settings=settings)
+    async with client:
+        parsed, resp = await gw.complete_json([{"role": "user", "content": "classify"}])
+        assert seen_response_formats == [{"type": "json_object"}, None]
+        assert parsed == {"route": "multi_hop", "reason": "chained"}
+        assert resp.provider == "primary"
+        assert resp.failover_occurred is False
+        status = (await gw.get_status())["primary"]
+        assert status.state is CircuitState.CLOSED
+        assert status.consecutive_failures == 0
+        assert status.total_failures == 0
+
+
+@pytest.mark.asyncio
+async def test_complete_json_double_json_validate_failed_raises_without_tripping() -> None:
+    calls = 0
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        return httpx.Response(400, text='{"error":{"code":"json_validate_failed"}}')
+
+    settings = _make_settings(llm_max_retries=0)
+    gw, client = _make_gateway(handler, settings=settings)
+    async with client:
+        with pytest.raises(LLMGatewayError) as exc_info:
+            await gw.complete_json([{"role": "user", "content": "classify"}])
+        assert exc_info.value.status_code == 400
+        assert calls == 2
+        assert (await gw.get_status())["primary"].state is CircuitState.CLOSED

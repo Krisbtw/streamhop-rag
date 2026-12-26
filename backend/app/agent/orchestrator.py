@@ -89,13 +89,17 @@ class AgentOrchestrator:
     ) -> QueryResponse:
         """Execute the full pipeline and return the final structured QueryResponse."""
         final_response: QueryResponse | None = None
-        async for event in self.stream(request, request_id=request_id):
-            if event.event is SSEEventType.FINAL_RESPONSE:
-                payload = FinalResponsePayload.model_validate(event.data)
-                final_response = payload.response
-            elif event.event is SSEEventType.ERROR:
-                err = ErrorPayload.model_validate(event.data)
-                raise OrchestratorError(code=err.code, message=err.message)
+        stream_gen = self.stream(request, request_id=request_id)
+        try:
+            async for event in stream_gen:
+                if event.event is SSEEventType.FINAL_RESPONSE:
+                    payload = FinalResponsePayload.model_validate(event.data)
+                    final_response = payload.response
+                elif event.event is SSEEventType.ERROR:
+                    err = ErrorPayload.model_validate(event.data)
+                    raise OrchestratorError(code=err.code, message=err.message)
+        finally:
+            await stream_gen.aclose()
 
         if final_response is None:
             raise OrchestratorError(

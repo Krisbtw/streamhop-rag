@@ -51,12 +51,12 @@ class Settings(BaseSettings):
         default="https://generativelanguage.googleapis.com/v1beta/openai/"
     )
     primary_llm_api_key: SecretStr = Field(default=SecretStr(""))
-    primary_llm_model: str = Field(default="gemini-2.5-flash")
+    primary_llm_model: str = Field(default="gemini-3.5-flash-lite")
 
     # --- Fallback LLM Provider (OpenAI-compatible) ---
     fallback_llm_base_url: str = Field(default="https://api.groq.com/openai/v1")
     fallback_llm_api_key: SecretStr = Field(default=SecretStr(""))
-    fallback_llm_model: str = Field(default="llama-3.3-70b-versatile")
+    fallback_llm_model: str = Field(default="openai/gpt-oss-120b")
 
     # --- LLM Gateway & Circuit Breaker ---
     llm_timeout_seconds: float = Field(default=30.0, gt=0)

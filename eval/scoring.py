@@ -414,10 +414,10 @@ class BlindLLMJudge:
         if self._config.api_key:
             headers["Authorization"] = f"Bearer {self._config.api_key}"
 
-        payload = {
+        payload: dict[str, Any] = {
             "model": self._config.model,
             "temperature": 0.0,
-            "max_tokens": 500,
+            "max_tokens": 1500,
             "response_format": {"type": "json_object"},
             "messages": [
                 {"role": "system", "content": JUDGE_SYSTEM_PROMPT},
@@ -426,11 +426,16 @@ class BlindLLMJudge:
         }
 
         resp = await self._client.post(url, headers=headers, json=payload)
+        if (
+            resp.status_code == 400
+            and "json_validate_failed" in resp.text.lower()
+        ):
+            retry_payload = {k: v for k, v in payload.items() if k != "response_format"}
+            resp = await self._client.post(url, headers=headers, json=retry_payload)
         resp.raise_for_status()
         body = resp.json()
         raw_content = str(body["choices"][0]["message"]["content"] or "").strip()
-        cleaned = _JSON_FENCE_RE.sub("", raw_content).strip()
-        data = json.loads(cleaned)
+        data = _extract_json_object(raw_content)
 
         claims_total = max(0, int(data.get("claims_total") or 0))
         claims_supported = max(0, min(claims_total, int(data.get("claims_supported") or 0)))
@@ -457,6 +462,22 @@ class BlindLLMJudge:
             citation_precision=_clamp01(data.get("citation_precision"), default=0.0),
             rationale=str(data.get("rationale", "")).strip(),
         )
+
+
+def _extract_json_object(raw_content: str) -> dict[str, Any]:
+    cleaned = _JSON_FENCE_RE.sub("", raw_content.strip()).strip()
+    try:
+        parsed = json.loads(cleaned)
+    except json.JSONDecodeError:
+        start = cleaned.find("{")
+        end = cleaned.rfind("}")
+        if 0 <= start < end:
+            parsed = json.loads(cleaned[start : end + 1])
+        else:
+            raise
+    if not isinstance(parsed, dict):
+        raise ValueError(f"Expected JSON object from judge, got {type(parsed).__name__}")
+    return parsed
 
 
 def _clamp01(value: object, *, default: float) -> float:

@@ -21,7 +21,10 @@ def bind_request_id(request_id: str) -> Token[str | None]:
 
 def reset_request_id(token: Token[str | None]) -> None:
     """Reset the request_id context variable using the prior token."""
-    request_id_ctx.reset(token)
+    try:
+        request_id_ctx.reset(token)
+    except ValueError:
+        request_id_ctx.set(None)
 
 
 def get_request_id() -> str | None:

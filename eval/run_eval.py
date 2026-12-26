@@ -120,6 +120,9 @@ def _append_checkpoint(checkpoint_path: Path, record: dict[str, Any]) -> None:
         fh.write(json.dumps(record, ensure_ascii=False) + "\n")
 
 
+_QUERY_RETRY_BACKOFF_SECONDS = (20.0, 40.0)
+
+
 async def _run_single_query(
     *,
     client: httpx.AsyncClient,
@@ -130,16 +133,28 @@ async def _run_single_query(
     delay_seconds: float,
 ) -> dict[str, Any]:
     started = time.perf_counter()
-    resp = await client.post(
-        f"{backend_url.rstrip('/')}/api/v1/query",
-        json={
-            "query": question.query,
-            "mode": mode,
-            "bypass_cache": True,
-            "simulate_primary_failure": False,
-        },
-    )
-    resp.raise_for_status()
+    resp: httpx.Response | None = None
+    for attempt in range(len(_QUERY_RETRY_BACKOFF_SECONDS) + 1):
+        resp = await client.post(
+            f"{backend_url.rstrip('/')}/api/v1/query",
+            json={
+                "query": question.query,
+                "mode": mode,
+                "bypass_cache": True,
+                "simulate_primary_failure": False,
+            },
+        )
+        if resp.status_code in {429, 503} and attempt < len(_QUERY_RETRY_BACKOFF_SECONDS):
+            wait_s = _QUERY_RETRY_BACKOFF_SECONDS[attempt]
+            print(
+                f"     HTTP {resp.status_code} on {question.id} [{mode}]; "
+                f"retrying in {wait_s:.0f}s (attempt {attempt + 1}/{len(_QUERY_RETRY_BACKOFF_SECONDS)})"
+            )
+            await asyncio.sleep(wait_s)
+            continue
+        resp.raise_for_status()
+        break
+    assert resp is not None
     payload = resp.json()
     wall_ms = round((time.perf_counter() - started) * 1000.0, 2)
 
