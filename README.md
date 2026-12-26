@@ -1,6 +1,6 @@
 # StreamHop: Live-Streaming Multi-Hop Agentic RAG Engine
 
-StreamHop is a production-grade, live-streaming, multi-hop Agentic RAG engine and dark-mode observability workbench designed around four real systems problems:
+StreamHop is a production-grade, live-streaming, multi-hop Agentic RAG engine and observability workbench (light and dark mode) designed around four real systems problems:
 
 1. **Zero-Staleness Indexing:** [Pathway](https://pathway.com/) (`0.35.0`, Rust-backed streaming engine) watches `data/live_docs/` continuously and incrementally updates a hybrid **Tantivy BM25 + BruteForce Cosine KNN** index (`RRF k=60`) within seconds of file additions, edits, or deletions, with zero restarts and zero batch re-indexing.
 2. **Adaptive Multi-Hop Reasoning:** Classifies each query (`GENERAL` | `DIRECT` | `MULTI_HOP`), decomposes multi-hop questions into bounded sub-queries (`MAX_HOPS=3`), resolves discovered entities across hops, reranks candidates with an ONNX Cross-Encoder, and triggers up to 1 corrective rewrite per hop when relevance is low.
@@ -12,7 +12,7 @@ StreamHop is a production-grade, live-streaming, multi-hop Agentic RAG engine an
 ## Architecture
 
 ```mermaid
-flowchart LR
+flowchart TD
     UI["React 18 + Vite Console (Nginx :5173)"] -->|"SSE /api/v1/query/stream"| API["FastAPI Orchestrator (:8000)"]
     UI -->|"CRUD /api/v1/documents"| API
     UI -->|"GET /api/v1/benchmarks/latest"| API
@@ -36,7 +36,7 @@ flowchart LR
 
 ### Multi-Hop Trace & Interactive Citations
 ![StreamHop Query Workbench showing a multi-hop SSE trace waterfall, telemetry strip, grounded answer, and highlighted citation card](docs/assets/workbench-multihop.png)
-*Live multi-hop trace (`req-8327fd1ea13d`, `Bypass cache` enabled): shows health status badges (`Pathway 3`, `Redis 101`, `PRI closed`, `FB closed`), the `BYPASSED` cache card, grounded inline code spans, highlighted citation `[1]`, and the 9-span horizontal waterfall timeline (`29.50s`, `100%` verifier score).*
+*Live multi-hop trace (`req-343710b74d33`, `Bypass cache` enabled): shows health status badges (`Pathway 3`, `Redis 101`, `PRI closed`, `FB closed`), the 6-column telemetry strip with `BYPASSED` cache status, grounded inline code spans, highlighted citation `[1]`, and the 9-span horizontal waterfall timeline (`24.17s`, `100%` verifier score) with the `plan` span expanded.*
 
 ### 50-Question Paired Benchmark Dashboard
 ![StreamHop Benchmarks Dashboard showing 50-question Agentic vs Naive metrics, paired 95% bootstrap confidence intervals, per-category breakdown, and semantic cache probe](docs/assets/benchmarks-dashboard.png)

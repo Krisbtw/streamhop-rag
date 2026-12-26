@@ -18,6 +18,7 @@ export default {
       },
       colors: {
         bg: "var(--bg)",
+        surface: "var(--surface)",
         "bg-subtle": "var(--bg-subtle)",
         "bg-muted": "var(--bg-muted)",
         line: "var(--border)",

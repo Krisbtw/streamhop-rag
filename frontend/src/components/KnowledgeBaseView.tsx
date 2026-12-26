@@ -215,165 +215,170 @@ export function KnowledgeBaseView({ onIndexUpdated }: KnowledgeBaseViewProps) {
   };
 
   return (
-    <div className="flex h-[calc(100vh-48px)] overflow-hidden">
-      {/* Left IDE Sidebar */}
-      <aside className="flex w-[260px] shrink-0 flex-col border-r border-line bg-bg-subtle">
-        <div className="flex h-11 shrink-0 items-center justify-between border-b border-line px-3.5">
-          <span className="text-[11px] font-semibold uppercase tracking-wider text-fg-muted">
-            Live Documents
-          </span>
-          <button
-            type="button"
-            onClick={handleNew}
-            className="inline-flex items-center gap-1 rounded px-1.5 py-1 text-[11px] font-medium text-fg-secondary transition-colors hover:bg-bg-muted hover:text-fg"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            New
-          </button>
-        </div>
-
-        <div className="flex-1 overflow-y-auto py-1.5">
-          {docs.map((doc) => {
-            const active = !isNew && selectedName === doc.filename;
-            return (
-              <button
-                key={doc.filename}
-                type="button"
-                onClick={() => void loadDoc(doc.filename)}
-                className={`flex w-full items-center justify-between gap-2 border-l-2 px-3 py-2 text-left transition-colors ${
-                  active
-                    ? "border-l-blue-600 bg-bg-muted text-fg dark:border-l-blue-500"
-                    : "border-l-transparent text-fg-secondary hover:bg-bg-muted/60 hover:text-fg"
-                }`}
-              >
-                <span className="flex min-w-0 items-center gap-2">
-                  <FileText className="h-3.5 w-3.5 shrink-0 text-fg-muted" />
-                  <span className="truncate font-mono text-[12px]">
-                    {doc.filename}
-                  </span>
-                </span>
-                <span className="shrink-0 font-mono text-[10px] tabular-nums text-fg-muted">
-                  {fmtBytes(doc.size_bytes)}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Pinned Pathway Stream Status Footer */}
-        <div className="shrink-0 border-t border-line bg-bg px-3.5 py-3 font-mono text-[10.5px]">
-          <div className="flex items-center gap-2 text-fg">
-            <span
-              className={`h-2 w-2 rounded-full bg-emerald-500 ${
-                pulseSync ? "sync-pulse" : ""
-              }`}
-            />
-            <span className="font-medium">Pathway Stream</span>
-            <span className="ml-auto tabular-nums text-fg-muted">
-              {indexStats?.file_count ?? docs.length} files
+    <div className="h-[calc(100vh-48px)] overflow-hidden bg-bg p-4">
+      <div className="mx-auto flex h-full w-full max-w-[1440px] gap-4 overflow-hidden">
+        {/* Boxed Left Documents Sidebar Panel */}
+        <aside className="panel flex w-[268px] shrink-0 flex-col overflow-hidden">
+          <div className="panel-header">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-fg-secondary">
+              Live Documents
             </span>
-          </div>
-          <div
-            className="mt-1.5 truncate tabular-nums text-fg-muted"
-            title={indexStats?.index_version}
-          >
-            v:{indexStats?.index_version ?? "unavailable"}
-          </div>
-        </div>
-      </aside>
-
-      {/* Right Full-Height Markdown Editor */}
-      <section className="flex min-w-0 flex-1 flex-col bg-bg">
-        {/* Flat Editor Header */}
-        <div className="flex h-11 shrink-0 items-center justify-between gap-3 border-b border-line px-4">
-          <div className="flex min-w-0 flex-1 items-center gap-2">
-            <input
-              type="text"
-              value={filenameInput}
-              onChange={(e) => setFilenameInput(e.target.value)}
-              disabled={!isNew && Boolean(selectedName)}
-              placeholder="document.md"
-              className="w-full max-w-[260px] rounded border border-transparent bg-transparent px-1.5 py-0.5 font-mono text-[12.5px] font-medium text-fg focus:border-line-strong focus:bg-bg-subtle focus:outline-none disabled:opacity-90"
-            />
-            {isDirty && (
-              <span className="inline-flex items-center gap-1 font-mono text-[10.5px] text-amber-600 dark:text-amber-400">
-                <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
-                unsaved
-              </span>
-            )}
-            <span className="hidden font-mono text-[10.5px] tabular-nums text-fg-muted sm:inline">
-              {new Blob([content]).size} B
-            </span>
-          </div>
-
-          <div className="flex shrink-0 items-center gap-2">
-            {!isNew && selectedName && (
-              confirmDelete ? (
-                <div className="flex items-center gap-1.5 font-mono text-[11px]">
-                  <span className="text-fg-muted">Delete?</span>
-                  <button
-                    type="button"
-                    onClick={() => void handleDelete()}
-                    className="rounded bg-rose-600 px-2 py-1 text-white hover:bg-rose-700"
-                  >
-                    Confirm
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setConfirmDelete(false)}
-                    className="rounded border border-line px-2 py-1 text-fg-secondary hover:bg-bg-muted"
-                  >
-                    Cancel
-                  </button>
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => setConfirmDelete(true)}
-                  className="inline-flex items-center gap-1 rounded px-2 py-1 text-[12px] text-fg-muted transition-colors hover:bg-rose-50 hover:text-rose-700 dark:hover:bg-rose-500/15 dark:hover:text-rose-300"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                  Delete
-                </button>
-              )
-            )}
-
             <button
               type="button"
-              onClick={() => void handleSave()}
-              disabled={saving || loading || !filenameInput.trim()}
-              className="inline-flex items-center gap-1.5 rounded-md bg-blue-600 px-3 py-1 text-[12px] font-medium text-white transition-colors hover:bg-blue-700 disabled:opacity-40 dark:bg-blue-500 dark:hover:bg-blue-600"
-              title="Save and trigger live Pathway re-index (Ctrl+S)"
+              onClick={handleNew}
+              className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium text-fg-secondary transition-colors hover:bg-zinc-200/70 hover:text-fg dark:hover:bg-zinc-800"
             >
-              <Save className="h-3.5 w-3.5" />
-              {saving ? "Saving..." : "Save & Index"}
+              <Plus className="h-3.5 w-3.5" />
+              New
             </button>
           </div>
-        </div>
 
-        {/* Inline Feedback Strip */}
-        {statusMsg && (
-          <div
-            className={`shrink-0 border-b border-line px-4 py-1.5 font-mono text-[11px] ${
-              statusMsg.kind === "ok"
-                ? "bg-emerald-50 text-emerald-800 dark:bg-emerald-500/10 dark:text-emerald-300"
-                : "bg-rose-50 text-rose-800 dark:bg-rose-500/10 dark:text-rose-300"
-            }`}
-          >
-            {statusMsg.text}
+          <div className="flex-1 divide-y divide-zinc-100 overflow-y-auto py-1 dark:divide-zinc-800/60">
+            {docs.map((doc) => {
+              const active = !isNew && selectedName === doc.filename;
+              return (
+                <button
+                  key={doc.filename}
+                  type="button"
+                  onClick={() => void loadDoc(doc.filename)}
+                  className={`flex w-full items-center justify-between gap-2 border-l-2 px-3 py-2.5 text-left transition-colors ${
+                    active
+                      ? "border-l-zinc-950 bg-zinc-100/90 text-fg dark:border-l-zinc-100 dark:bg-zinc-800/70"
+                      : "border-l-transparent text-fg-secondary hover:bg-zinc-50 hover:text-fg dark:hover:bg-zinc-900/50"
+                  }`}
+                >
+                  <span className="flex min-w-0 items-center gap-2">
+                    <FileText className="h-3.5 w-3.5 shrink-0 text-fg-muted" />
+                    <span className="truncate font-mono text-[12px]">
+                      {doc.filename}
+                    </span>
+                  </span>
+                  <span className="shrink-0 font-mono text-[10px] tabular-nums text-fg-muted">
+                    {fmtBytes(doc.size_bytes)}
+                  </span>
+                </button>
+              );
+            })}
           </div>
-        )}
 
-        {/* Full-Height Monospace Editor */}
-        <textarea
-          value={loading ? "Loading document..." : content}
-          onChange={(e) => setContent(e.target.value)}
-          disabled={loading}
-          spellCheck={false}
-          aria-label="Markdown document editor"
-          className="w-full flex-1 resize-none border-0 bg-bg px-6 py-5 font-mono text-[13px] leading-[1.7] text-fg focus:outline-none"
-        />
-      </section>
+          {/* Pinned Pathway Stream Status Footer */}
+          <div className="shrink-0 rounded-b-lg border-t border-zinc-200 bg-zinc-50/90 px-3.5 py-3 font-mono text-[10.5px] dark:border-zinc-800 dark:bg-zinc-900/70">
+            <div className="flex items-center gap-2 text-fg">
+              <span
+                className={`h-2 w-2 rounded-full bg-emerald-500 ${
+                  pulseSync ? "sync-pulse" : ""
+                }`}
+              />
+              <span className="font-medium">Pathway Stream</span>
+              <span className="ml-auto tabular-nums text-fg-muted">
+                {indexStats?.file_count ?? docs.length} files
+              </span>
+            </div>
+            <div
+              className="mt-1.5 truncate tabular-nums text-fg-muted"
+              title={indexStats?.index_version}
+            >
+              v:{indexStats?.index_version ?? "unavailable"}
+            </div>
+          </div>
+        </aside>
+
+        {/* Boxed Right Markdown Editor Panel */}
+        <section className="panel flex min-w-0 flex-1 flex-col overflow-hidden">
+          <div className="panel-header">
+            <div className="flex min-w-0 flex-1 items-center gap-2">
+              <input
+                id="doc-filename"
+                name="filename"
+                type="text"
+                value={filenameInput}
+                onChange={(e) => setFilenameInput(e.target.value)}
+                disabled={!isNew && Boolean(selectedName)}
+                placeholder="document.md"
+                className="w-full max-w-[260px] rounded border border-transparent bg-transparent px-1.5 py-0.5 font-mono text-[12px] font-medium text-fg focus:border-zinc-300 focus:bg-surface focus:outline-none disabled:opacity-95 dark:focus:border-zinc-700"
+              />
+              {isDirty && (
+                <span className="inline-flex items-center gap-1 font-mono text-[10px] text-amber-600 dark:text-amber-400">
+                  <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
+                  unsaved
+                </span>
+              )}
+              <span className="hidden font-mono text-[10.5px] tabular-nums text-fg-muted sm:inline">
+                {new Blob([content]).size} B
+              </span>
+            </div>
+
+            <div className="flex shrink-0 items-center gap-2">
+              {!isNew && selectedName && (
+                confirmDelete ? (
+                  <div className="flex items-center gap-1.5 font-mono text-[10.5px]">
+                    <span className="text-fg-muted">Delete?</span>
+                    <button
+                      type="button"
+                      onClick={() => void handleDelete()}
+                      className="rounded bg-rose-600 px-2 py-0.5 text-white hover:bg-rose-700"
+                    >
+                      Confirm
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDelete(false)}
+                      className="rounded border border-zinc-300 px-2 py-0.5 text-fg-secondary hover:bg-zinc-200/70 dark:border-zinc-700 dark:hover:bg-zinc-800"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDelete(true)}
+                    className="inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11.5px] text-fg-muted transition-colors hover:bg-rose-50 hover:text-rose-700 dark:hover:bg-rose-500/15 dark:hover:text-rose-300"
+                  >
+                    <Trash2 className="h-3 w-3" />
+                    Delete
+                  </button>
+                )
+              )}
+
+              <button
+                type="button"
+                onClick={() => void handleSave()}
+                disabled={saving || loading || !filenameInput.trim()}
+                className="inline-flex items-center gap-1.5 rounded-md bg-zinc-950 px-2.5 py-1 text-[11.5px] font-medium text-white transition-colors hover:bg-zinc-800 disabled:opacity-40 dark:bg-zinc-100 dark:text-zinc-950 dark:hover:bg-zinc-200"
+                title="Save and trigger live Pathway re-index (Ctrl+S)"
+              >
+                <Save className="h-3 w-3" />
+                {saving ? "Saving..." : "Save & Index"}
+              </button>
+            </div>
+          </div>
+
+          {/* Inline Feedback Strip */}
+          {statusMsg && (
+            <div
+              className={`shrink-0 border-b border-zinc-200 px-4 py-1.5 font-mono text-[11px] dark:border-zinc-800 ${
+                statusMsg.kind === "ok"
+                  ? "bg-emerald-50 text-emerald-800 dark:bg-emerald-500/10 dark:text-emerald-300"
+                  : "bg-rose-50 text-rose-800 dark:bg-rose-500/10 dark:text-rose-300"
+              }`}
+            >
+              {statusMsg.text}
+            </div>
+          )}
+
+          {/* Full-Height Monospace Editor */}
+          <textarea
+            id="doc-content"
+            name="content"
+            value={loading ? "Loading document..." : content}
+            onChange={(e) => setContent(e.target.value)}
+            disabled={loading}
+            spellCheck={false}
+            aria-label="Markdown document editor"
+            className="w-full flex-1 resize-none rounded-b-lg border-0 bg-surface px-5 py-4 font-mono text-[13px] leading-[1.7] text-fg focus:outline-none"
+          />
+        </section>
+      </div>
     </div>
   );
 }

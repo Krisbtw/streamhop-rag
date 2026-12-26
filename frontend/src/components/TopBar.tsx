@@ -48,7 +48,7 @@ export function TopBar({
   ];
 
   return (
-    <header className="sticky top-0 z-30 flex h-12 shrink-0 items-center justify-between gap-4 border-b border-line bg-bg px-4">
+    <header className="sticky top-0 z-30 flex h-12 shrink-0 items-center justify-between gap-4 border-b border-zinc-300/90 bg-surface px-4 dark:border-zinc-800">
       {/* Left: Brand + Flat Underline Tabs */}
       <div className="flex h-full min-w-0 items-center gap-6">
         <div className="flex shrink-0 items-center gap-2">

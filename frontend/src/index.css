@@ -3,22 +3,24 @@
 @tailwind utilities;
 
 :root {
-  --bg: #ffffff;
-  --bg-subtle: #f8fafc;
-  --bg-muted: #f1f5f9;
-  --border: #e2e8f0;
-  --border-strong: #cbd5e1;
+  --bg: #f4f4f5;
+  --surface: #ffffff;
+  --bg-subtle: #fafafa;
+  --bg-muted: #f4f4f5;
+  --border: #e4e4e7;
+  --border-strong: #d4d4d8;
   --fg: #09090b;
-  --fg-secondary: #334155;
-  --fg-muted: #64748b;
+  --fg-secondary: #3f3f46;
+  --fg-muted: #71717a;
   --accent: #2563eb;
   color-scheme: light;
 }
 
 .dark {
   --bg: #09090b;
-  --bg-subtle: #111114;
-  --bg-muted: #18181b;
+  --surface: #111113;
+  --bg-subtle: #18181b;
+  --bg-muted: #202024;
   --border: #27272a;
   --border-strong: #3f3f46;
   --fg: #f4f4f5;
@@ -26,6 +28,16 @@
   --fg-muted: #a1a1aa;
   --accent: #3b82f6;
   color-scheme: dark;
+}
+
+@layer components {
+  .panel {
+    @apply rounded-lg border border-zinc-300/90 bg-white shadow-[0_1px_2px_rgba(0,0,0,0.04)] dark:border-zinc-800 dark:bg-[#111113] dark:shadow-none;
+  }
+
+  .panel-header {
+    @apply flex h-9 shrink-0 items-center justify-between gap-3 rounded-t-lg border-b border-zinc-200 bg-zinc-50/90 px-4 dark:border-zinc-800 dark:bg-zinc-900/80;
+  }
 }
 
 @layer base {

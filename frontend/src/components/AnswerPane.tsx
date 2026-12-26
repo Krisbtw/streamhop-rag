@@ -114,11 +114,11 @@ export function AnswerPane({
   const lines = answer ? answer.split(/\r?\n/) : [];
 
   return (
-    <div className="flex h-full flex-col overflow-y-auto px-6 py-5 lg:px-8">
+    <div className="flex flex-col gap-4">
       {/* Subtle 1-line Failover Notice */}
       {failovers.length > 0 && (
         <div
-          className="mb-4 flex max-w-[68ch] items-center gap-2 rounded-md border border-amber-300/70 bg-amber-50 px-3 py-1.5 text-[12px] text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200"
+          className="flex items-center gap-2 rounded-lg border border-amber-300/80 bg-amber-50 px-3.5 py-2 text-[12px] text-amber-900 shadow-[0_1px_2px_rgba(0,0,0,0.03)] dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200"
           title={failovers[0].reason}
         >
           <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
@@ -131,221 +131,222 @@ export function AnswerPane({
 
       {/* Error Notice */}
       {error && (
-        <div className="mb-4 max-w-[68ch] rounded-md border border-rose-300/80 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-900 dark:border-rose-500/35 dark:bg-rose-500/10 dark:text-rose-200">
+        <div className="rounded-lg border border-rose-300/80 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-900 shadow-[0_1px_2px_rgba(0,0,0,0.03)] dark:border-rose-500/35 dark:bg-rose-500/10 dark:text-rose-200">
           <span className="font-mono font-semibold">{error.code}:</span>{" "}
           {error.message}
         </div>
       )}
 
-      {/* Grounded Answer Header */}
-      <div className="max-w-[68ch]">
-        <div className="mb-3 flex items-center justify-between gap-2">
+      {/* Boxed Grounded Answer Panel */}
+      <section className="panel overflow-hidden">
+        <div className="panel-header">
           <div className="flex items-center gap-2">
-            <h2 className="text-[11px] font-semibold uppercase tracking-wider text-fg-muted">
+            <h2 className="text-[11px] font-semibold uppercase tracking-wider text-fg-secondary">
               Grounded Answer
             </h2>
             {isStreaming && (
               <Loader2 className="h-3 w-3 animate-spin text-blue-600 dark:text-blue-400" />
             )}
             {cancelled && (
-              <span className="rounded border border-amber-300 bg-amber-50 px-1.5 py-0.5 font-mono text-[10px] text-amber-800 dark:border-amber-500/35 dark:bg-amber-500/10 dark:text-amber-300">
+              <span className="rounded border border-amber-300 bg-amber-50 px-1.5 py-0 font-mono text-[10px] text-amber-800 dark:border-amber-500/35 dark:bg-amber-500/10 dark:text-amber-300">
                 cancelled
               </span>
             )}
           </div>
           {requestId && (
-            <span className="font-mono text-[10px] tabular-nums text-fg-muted">
+            <span className="font-mono text-[10.5px] tabular-nums text-fg-muted">
               {requestId}
             </span>
           )}
         </div>
 
-        {/* Body */}
-        {!answer && !isStreaming && !error && (
-          <div className="py-12">
-            <p className="text-sm font-medium text-fg">
-              Ready to trace a query.
-            </p>
-            <p className="mt-1.5 text-[13px] leading-relaxed text-fg-muted">
-              Ask a question across the live Meridian Commerce documents or pick a sample chip above.
-              Each reasoning hop, ONNX rerank, and citation verification streams live into the trace waterfall on the right.
-            </p>
-          </div>
-        )}
+        <div className="px-5 py-4">
+          {!answer && !isStreaming && !error && (
+            <div className="py-10">
+              <p className="text-sm font-medium text-fg">
+                Ready to trace a query.
+              </p>
+              <p className="mt-1.5 max-w-[62ch] text-[13px] leading-relaxed text-fg-muted">
+                Ask a question across the live Meridian Commerce documents or pick a sample preset above.
+                Each reasoning hop, ONNX rerank, and citation verification streams live into the trace waterfall on the right.
+              </p>
+            </div>
+          )}
 
-        {!answer && isStreaming && (
-          <div className="flex items-center gap-2 py-8 font-mono text-xs text-fg-muted">
-            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-blue-600 dark:bg-blue-400" />
-            Running retrieval, reranking, and faithfulness audit...
-          </div>
-        )}
+          {!answer && isStreaming && (
+            <div className="flex items-center gap-2 py-8 font-mono text-xs text-fg-muted">
+              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-blue-600 dark:bg-blue-400" />
+              Running retrieval, reranking, and faithfulness audit...
+            </div>
+          )}
 
-        {answer && (
-          <article className="space-y-2.5 text-[14.5px] leading-[1.68] text-fg-secondary">
-            {lines.map((rawLine, idx) => {
-              const trimmed = rawLine.trim();
-              if (!trimmed) return <div key={idx} className="h-1" />;
+          {answer && (
+            <article className="space-y-2.5 text-[14.5px] leading-[1.68] text-fg-secondary">
+              {lines.map((rawLine, idx) => {
+                const trimmed = rawLine.trim();
+                if (!trimmed) return <div key={idx} className="h-1" />;
 
-              if (trimmed.startsWith("### ")) {
-                return (
-                  <h4 key={idx} className="pt-2 text-[14px] font-semibold text-fg">
-                    {renderInlineFormatting(
-                      trimmed.slice(4),
-                      citations,
-                      activeCitationIndex,
-                      handleCiteClick,
-                      `h3-${idx}-`
-                    )}
-                  </h4>
-                );
-              }
-
-              if (trimmed.startsWith("## ")) {
-                return (
-                  <h3 key={idx} className="pt-2 text-[15px] font-semibold text-fg">
-                    {renderInlineFormatting(
-                      trimmed.slice(3),
-                      citations,
-                      activeCitationIndex,
-                      handleCiteClick,
-                      `h2-${idx}-`
-                    )}
-                  </h3>
-                );
-              }
-
-              if (trimmed.startsWith("- ") || trimmed.startsWith("* ")) {
-                return (
-                  <div key={idx} className="flex gap-2.5 pl-1">
-                    <span className="mt-[11px] h-1 w-1 shrink-0 rounded-full bg-fg-muted" />
-                    <p className="flex-1">
+                if (trimmed.startsWith("### ")) {
+                  return (
+                    <h4 key={idx} className="pt-2 text-[14px] font-semibold text-fg">
                       {renderInlineFormatting(
-                        trimmed.slice(2),
+                        trimmed.slice(4),
                         citations,
                         activeCitationIndex,
                         handleCiteClick,
-                        `li-${idx}-`
+                        `h3-${idx}-`
                       )}
-                    </p>
-                  </div>
-                );
-              }
+                    </h4>
+                  );
+                }
 
-              return (
-                <p key={idx}>
-                  {renderInlineFormatting(
-                    rawLine,
-                    citations,
-                    activeCitationIndex,
-                    handleCiteClick,
-                    `p-${idx}-`
-                  )}
-                </p>
-              );
-            })}
-            {isStreaming && (
-              <span className="inline-block h-4 w-[2px] animate-pulse bg-blue-600 align-middle dark:bg-blue-400" />
-            )}
-          </article>
-        )}
+                if (trimmed.startsWith("## ")) {
+                  return (
+                    <h3 key={idx} className="pt-2 text-[15px] font-semibold text-fg">
+                      {renderInlineFormatting(
+                        trimmed.slice(3),
+                        citations,
+                        activeCitationIndex,
+                        handleCiteClick,
+                        `h2-${idx}-`
+                      )}
+                    </h3>
+                  );
+                }
 
-        {/* Scannable Sources List */}
-        {citations.length > 0 && (
-          <div className="mt-8 border-t border-line pt-5">
-            <div className="mb-2 flex items-center justify-between">
-              <h3 className="text-[11px] font-semibold uppercase tracking-wider text-fg-muted">
-                Sources ({citations.length})
-              </h3>
-              {activeCitationIndex !== null && (
-                <button
-                  type="button"
-                  onClick={() => onSelectCitation(null)}
-                  className="font-mono text-[10px] text-fg-muted hover:text-fg"
-                >
-                  clear
-                </button>
-              )}
-            </div>
-
-            <div className="divide-y divide-line border-t border-b border-line">
-              {citations.map((cite) => {
-                const isActive = activeCitationIndex === cite.index;
-                const isExpanded = Boolean(expandedSources[cite.index]);
-                return (
-                  <div
-                    key={cite.chunk_id}
-                    ref={(el) => {
-                      rowRefs.current[cite.index] = el;
-                    }}
-                    className={`border-l-2 py-2.5 pl-3 pr-2 transition-colors ${
-                      isActive
-                        ? "source-active border-l-blue-600 dark:border-l-blue-500"
-                        : "border-l-transparent hover:bg-bg-subtle"
-                    }`}
-                  >
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onSelectCitation(cite.index);
-                        toggleSourceExpand(cite.index);
-                      }}
-                      className="w-full text-left"
-                    >
-                      <div className="flex items-center justify-between gap-3">
-                        <div className="flex min-w-0 items-center gap-2">
-                          <span className="shrink-0 font-mono text-[11px] font-semibold tabular-nums text-blue-600 dark:text-blue-400">
-                            [{cite.index}]
-                          </span>
-                          <span className="truncate font-mono text-[12px] font-medium text-fg">
-                            {cite.filename}
-                          </span>
-                          {cite.page !== null && (
-                            <span className="shrink-0 font-mono text-[10px] text-fg-muted">
-                              p.{cite.page}
-                            </span>
-                          )}
-                          {isExpanded ? (
-                            <ChevronDown className="h-3 w-3 shrink-0 text-fg-muted" />
-                          ) : (
-                            <ChevronRight className="h-3 w-3 shrink-0 text-fg-muted" />
-                          )}
-                        </div>
-
-                        <div className="flex shrink-0 items-center gap-3 font-mono text-[10.5px] tabular-nums text-fg-muted">
-                          {cite.rrf_score !== null && (
-                            <span>
-                              RRF <span className="text-fg-secondary">{cite.rrf_score.toFixed(4)}</span>
-                            </span>
-                          )}
-                          {cite.rerank_score !== null && (
-                            <span>
-                              Rerank <span className="text-fg-secondary">{cite.rerank_score.toFixed(3)}</span>
-                            </span>
-                          )}
-                        </div>
-                      </div>
-
-                      <p
-                        className={`mt-1 pl-7 text-[12px] leading-relaxed text-fg-muted ${
-                          isExpanded ? "" : "line-clamp-2"
-                        }`}
-                      >
-                        {cite.excerpt}
+                if (trimmed.startsWith("- ") || trimmed.startsWith("* ")) {
+                  return (
+                    <div key={idx} className="flex gap-2.5 pl-1">
+                      <span className="mt-[11px] h-1 w-1 shrink-0 rounded-full bg-fg-muted" />
+                      <p className="flex-1">
+                        {renderInlineFormatting(
+                          trimmed.slice(2),
+                          citations,
+                          activeCitationIndex,
+                          handleCiteClick,
+                          `li-${idx}-`
+                        )}
                       </p>
+                    </div>
+                  );
+                }
 
-                      {isExpanded && (
-                        <div className="mt-1.5 pl-7 font-mono text-[10px] text-fg-muted">
-                          chunk_id: {cite.chunk_id} · path: {cite.path}
-                        </div>
-                      )}
-                    </button>
-                  </div>
+                return (
+                  <p key={idx}>
+                    {renderInlineFormatting(
+                      rawLine,
+                      citations,
+                      activeCitationIndex,
+                      handleCiteClick,
+                      `p-${idx}-`
+                    )}
+                  </p>
                 );
               })}
-            </div>
+              {isStreaming && (
+                <span className="inline-block h-4 w-[2px] animate-pulse bg-blue-600 align-middle dark:bg-blue-400" />
+              )}
+            </article>
+          )}
+        </div>
+      </section>
+
+      {/* Separate Boxed Sources Panel */}
+      {citations.length > 0 && (
+        <section className="panel overflow-hidden">
+          <div className="panel-header">
+            <h3 className="text-[11px] font-semibold uppercase tracking-wider text-fg-secondary">
+              Sources ({citations.length})
+            </h3>
+            {activeCitationIndex !== null && (
+              <button
+                type="button"
+                onClick={() => onSelectCitation(null)}
+                className="font-mono text-[10.5px] text-fg-muted transition-colors hover:text-fg"
+              >
+                clear
+              </button>
+            )}
           </div>
-        )}
-      </div>
+
+          <div className="divide-y divide-zinc-200 dark:divide-zinc-800">
+            {citations.map((cite) => {
+              const isActive = activeCitationIndex === cite.index;
+              const isExpanded = Boolean(expandedSources[cite.index]);
+              return (
+                <div
+                  key={cite.chunk_id}
+                  ref={(el) => {
+                    rowRefs.current[cite.index] = el;
+                  }}
+                  className={`border-l-2 px-4 py-2.5 transition-colors ${
+                    isActive
+                      ? "source-active border-l-blue-600 dark:border-l-blue-500"
+                      : "border-l-transparent hover:bg-zinc-50/80 dark:hover:bg-zinc-900/50"
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onSelectCitation(cite.index);
+                      toggleSourceExpand(cite.index);
+                    }}
+                    className="w-full text-left"
+                  >
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="flex min-w-0 items-center gap-2">
+                        <span className="shrink-0 font-mono text-[11px] font-semibold tabular-nums text-blue-600 dark:text-blue-400">
+                          [{cite.index}]
+                        </span>
+                        <span className="truncate font-mono text-[12px] font-medium text-fg">
+                          {cite.filename}
+                        </span>
+                        {cite.page !== null && (
+                          <span className="shrink-0 font-mono text-[10px] text-fg-muted">
+                            p.{cite.page}
+                          </span>
+                        )}
+                        {isExpanded ? (
+                          <ChevronDown className="h-3 w-3 shrink-0 text-fg-muted" />
+                        ) : (
+                          <ChevronRight className="h-3 w-3 shrink-0 text-fg-muted" />
+                        )}
+                      </div>
+
+                      <div className="flex shrink-0 items-center gap-3 font-mono text-[10.5px] tabular-nums text-fg-muted">
+                        {cite.rrf_score !== null && (
+                          <span>
+                            RRF <span className="text-fg-secondary">{cite.rrf_score.toFixed(4)}</span>
+                          </span>
+                        )}
+                        {cite.rerank_score !== null && (
+                          <span>
+                            Rerank <span className="text-fg-secondary">{cite.rerank_score.toFixed(3)}</span>
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    <p
+                      className={`mt-1 pl-7 text-[12px] leading-relaxed text-fg-muted ${
+                        isExpanded ? "" : "line-clamp-2"
+                      }`}
+                    >
+                      {cite.excerpt}
+                    </p>
+
+                    {isExpanded && (
+                      <div className="mt-1.5 pl-7 font-mono text-[10px] text-fg-muted">
+                        chunk_id: {cite.chunk_id} · path: {cite.path}
+                      </div>
+                    )}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
     </div>
   );
 }

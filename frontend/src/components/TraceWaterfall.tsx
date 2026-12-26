@@ -57,28 +57,26 @@ export function TraceWaterfall({
   const displayedClock = isStreaming ? liveClockMs : elapsedMs;
 
   return (
-    <aside className="flex h-full flex-col overflow-hidden bg-bg-subtle/60">
-      {/* Header */}
-      <div className="flex shrink-0 items-center justify-between border-b border-line px-4 py-2.5">
-        <div className="flex items-center gap-2">
-          <h2 className="text-[11px] font-semibold uppercase tracking-wider text-fg-muted">
-            Execution Trace
-          </h2>
-          <span className="rounded bg-bg-muted px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-fg-muted">
-            {spans.length} {spans.length === 1 ? "span" : "spans"}
-          </span>
-        </div>
+    <aside className="panel flex flex-col overflow-hidden">
+      {/* Crisp 36px Header */}
+      <div className="panel-header">
+        <h2 className="text-[11px] font-semibold uppercase tracking-wider text-fg-secondary">
+          Execution Trace
+        </h2>
 
-        <div className="flex items-center gap-2 font-mono text-[11px] tabular-nums text-fg-muted">
+        <div className="flex items-center gap-2 font-mono text-[10.5px] tabular-nums text-fg-muted">
           {isStreaming && (
             <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-blue-600 dark:bg-blue-400" />
           )}
-          <span>{spans.length > 0 || isStreaming ? fmtDuration(displayedClock) : "—"}</span>
+          <span>
+            {spans.length} {spans.length === 1 ? "span" : "spans"}
+            {spans.length > 0 || isStreaming ? ` · ${fmtDuration(displayedClock)}` : ""}
+          </span>
         </div>
       </div>
 
-      {/* Column Subheader + Legend */}
-      <div className="grid shrink-0 grid-cols-[minmax(130px,40%)_1fr_62px] items-center gap-2 border-b border-line px-4 py-1.5 font-mono text-[10px] uppercase tracking-wider text-fg-muted">
+      {/* Column Subheader */}
+      <div className="grid shrink-0 grid-cols-[minmax(130px,42%)_1fr_58px] items-center gap-2 border-b border-zinc-200 bg-surface px-4 py-1.5 font-mono text-[10px] uppercase tracking-wider text-fg-muted dark:border-zinc-800">
         <span>Span</span>
         <div className="flex items-center justify-between">
           <span>0ms</span>
@@ -90,7 +88,7 @@ export function TraceWaterfall({
 
       {/* Waterfall Rows */}
       {spans.length === 0 ? (
-        <div className="flex flex-1 flex-col items-center justify-center px-6 py-16 text-center">
+        <div className="flex flex-col items-center justify-center px-6 py-14 text-center">
           <p className="text-[13px] font-medium text-fg-secondary">
             No spans recorded yet
           </p>
@@ -99,7 +97,7 @@ export function TraceWaterfall({
           </p>
         </div>
       ) : (
-        <div className="flex-1 overflow-y-auto divide-y divide-line/80">
+        <div className="divide-y divide-zinc-200/80 dark:divide-zinc-800/80">
           {spans.map((span) => {
             const leftPct = Math.max(0, Math.min(97, (span.offsetMs / maxTimelineMs) * 100));
             const rawWidth = (span.durationMs / maxTimelineMs) * 100;
@@ -107,11 +105,15 @@ export function TraceWaterfall({
             const isExpanded = expandedId === span.id;
 
             return (
-              <div key={span.id} className="bg-bg/70 dark:bg-bg/40">
+              <div key={span.id} className="bg-surface">
                 <button
                   type="button"
                   onClick={() => setExpandedId(isExpanded ? null : span.id)}
-                  className="grid h-8 w-full grid-cols-[minmax(130px,40%)_1fr_62px] items-center gap-2 px-4 text-left transition-colors hover:bg-bg-muted/80"
+                  className={`grid h-8 w-full grid-cols-[minmax(130px,42%)_1fr_58px] items-center gap-2 px-4 text-left transition-colors ${
+                    isExpanded
+                      ? "bg-zinc-50 dark:bg-zinc-900/70"
+                      : "hover:bg-zinc-50/80 dark:hover:bg-zinc-900/50"
+                  }`}
                 >
                   {/* Left: Span Label */}
                   <div className="flex min-w-0 items-center gap-1.5">
@@ -125,14 +127,14 @@ export function TraceWaterfall({
                       {span.label}
                     </span>
                     {span.badge && (
-                      <span className="hidden shrink-0 rounded bg-bg-muted px-1 py-0 font-mono text-[9.5px] text-fg-muted sm:inline">
+                      <span className="hidden shrink-0 rounded border border-zinc-200 bg-zinc-100 px-1 py-0 font-mono text-[9.5px] text-fg-muted dark:border-zinc-700 dark:bg-zinc-800 sm:inline">
                         {span.badge}
                       </span>
                     )}
                   </div>
 
                   {/* Middle: Timing Track */}
-                  <div className="relative h-2.5 w-full rounded-[2px] bg-bg-muted">
+                  <div className="relative h-2.5 w-full rounded-[2px] bg-zinc-100 dark:bg-zinc-800">
                     <div
                       className={`absolute bottom-0 top-0 rounded-[2px] transition-all duration-150 ${BAR_CLASS[span.kind]}`}
                       style={{
@@ -150,11 +152,11 @@ export function TraceWaterfall({
 
                 {/* Recessed Monospace Inspector */}
                 {isExpanded && (
-                  <div className="border-t border-line bg-bg-subtle px-5 py-3">
-                    <p className="mb-2 text-[11.5px] text-fg-secondary">
+                  <div className="border-t border-zinc-200 bg-zinc-50/90 px-4 py-3 dark:border-zinc-800 dark:bg-zinc-900/60">
+                    <p className="mb-2 text-[11.5px] font-medium text-fg-secondary">
                       {span.summary}
                     </p>
-                    <pre className="max-h-60 overflow-auto whitespace-pre-wrap break-words rounded border border-line bg-bg p-2.5 font-mono text-[10.5px] leading-relaxed text-fg-secondary">
+                    <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-md border border-zinc-200 bg-surface p-2.5 font-mono text-[10.5px] leading-relaxed text-fg-secondary dark:border-zinc-800">
                       {JSON.stringify(span.details, null, 2)}
                     </pre>
                   </div>
@@ -165,8 +167,8 @@ export function TraceWaterfall({
         </div>
       )}
 
-      {/* Subtle Color Key Footer */}
-      <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-t border-line bg-bg px-4 py-2 font-mono text-[10px] text-fg-muted">
+      {/* Anchored Color Key Footer */}
+      <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 rounded-b-lg border-t border-zinc-200 bg-zinc-50/80 px-4 py-2 font-mono text-[10px] text-fg-muted dark:border-zinc-800 dark:bg-zinc-900/60">
         <span className="flex items-center gap-1.5">
           <span className="h-2 w-2 rounded-[1px] bg-zinc-500 dark:bg-zinc-400" /> control
         </span>

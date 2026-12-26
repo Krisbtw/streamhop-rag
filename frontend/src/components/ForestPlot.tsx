@@ -191,7 +191,7 @@ export function ForestPlot({ rows }: ForestPlotProps) {
                 cy={cy}
                 r={4.5}
                 fill={strokeColor}
-                stroke="var(--bg)"
+                stroke="var(--surface)"
                 strokeWidth={1.5}
               />
 
