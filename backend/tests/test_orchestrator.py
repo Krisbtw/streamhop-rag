@@ -785,3 +785,27 @@ async def test_orchestrator_run_closes_stream_on_error() -> None:
     with pytest.raises(OrchestratorError, match="boom"):
         await orch.run(QueryRequest(query="trigger error"))
     assert closed is True
+
+
+@pytest.mark.asyncio
+async def test_bypass_cache_skips_lookup_and_store() -> None:
+    pathway = FakePathway()
+    reranker = FakeReranker()
+    cache = FakeCache()
+    llm = ScriptedLLM([
+        {"route": "general", "reason": "chitchat"},
+        "Fresh uncached answer.",
+    ])
+    orch = AgentOrchestrator(
+        pathway_client=pathway,  # type: ignore[arg-type]
+        reranker=reranker,  # type: ignore[arg-type]
+        semantic_cache=cache,  # type: ignore[arg-type]
+        llm_gateway=llm,  # type: ignore[arg-type]
+        settings=_settings(),
+    )
+
+    resp = await orch.run(QueryRequest(query="Hi there!", bypass_cache=True))
+    assert resp.answer == "Fresh uncached answer."
+    assert resp.telemetry.cache_hit is False
+    assert cache.lookup_calls == 0
+    assert cache.stored == []

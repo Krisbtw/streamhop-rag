@@ -399,3 +399,22 @@ async def test_run_eval_retries_429_and_503_with_backoff(
     assert attempts == 3
     assert sleeps == [20.0, 40.0]
     assert rec["deterministic"]["fact_recall"] == 1.0
+
+
+def test_expanded_abstention_phrases_detected() -> None:
+    for answer in (
+        "There is no record of INC-2026-099 in the incident log.",
+        "The indexed documents do not provide Q4 revenue figures.",
+        "The architecture doc does not provide Tokyo zone details.",
+        "Release v3.0.0 is not documented here.",
+        "There is no documentation for a multi-currency tax engine.",
+        "That salary figure is not present in the indexed files.",
+        "This question falls outside the provided evidence.",
+        "Answering this goes beyond the provided sources.",
+    ):
+        score, _, _ = compute_fact_recall(
+            answer=answer,
+            expected_facts=[],
+            category="unanswerable",
+        )
+        assert score == 1.0, f"Missed abstention phrase in: {answer!r}"

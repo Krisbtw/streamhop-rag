@@ -1,8 +1,8 @@
-# StreamHop — Live-Streaming Multi-Hop Agentic RAG Engine
+# StreamHop: Live-Streaming Multi-Hop Agentic RAG Engine
 
 StreamHop is a production-grade, live-streaming, multi-hop Agentic RAG engine and dark-mode observability workbench designed around four real systems problems:
 
-1. **Zero-Staleness Indexing:** [Pathway](https://pathway.com/) (`0.35.0`, Rust-backed streaming engine) watches `data/live_docs/` continuously and incrementally updates a hybrid **Tantivy BM25 + BruteForce Cosine KNN** index (`RRF k=60`) within seconds of file additions, edits, or deletions — zero restarts and zero batch re-indexing.
+1. **Zero-Staleness Indexing:** [Pathway](https://pathway.com/) (`0.35.0`, Rust-backed streaming engine) watches `data/live_docs/` continuously and incrementally updates a hybrid **Tantivy BM25 + BruteForce Cosine KNN** index (`RRF k=60`) within seconds of file additions, edits, or deletions, with zero restarts and zero batch re-indexing.
 2. **Adaptive Multi-Hop Reasoning:** Classifies each query (`GENERAL` | `DIRECT` | `MULTI_HOP`), decomposes multi-hop questions into bounded sub-queries (`MAX_HOPS=3`), resolves discovered entities across hops, reranks candidates with an ONNX Cross-Encoder, and triggers up to 1 corrective rewrite per hop when relevance is low.
 3. **Grounded Verification & Traceability:** Assembles strictly token-budgeted evidence (`MAX_CONTEXT_TOKENS=6000`), enforces inline `[1]`, `[2]` citations, audits faithfulness with an LLM verifier (1 corrective revision if score `< 0.75`), and streams all 13 execution stages over SSE.
 4. **Resilience & Proof:** Uses a standard-Redis bounded LRU semantic cache invalidated by Pathway's composite `index_version`, an async per-provider Circuit Breaker (`CLOSED -> OPEN -> HALF_OPEN` with single-probe concurrency guard) with automatic failover, and a reproducible 50-question paired benchmark harness.
@@ -28,7 +28,7 @@ flowchart LR
 ```
 
 ### SSE Execution State Machine
-`cache_check` → (`cache_hit`) | `route_selected` → `plan_created` → [`hop_started` → `retrieval_complete` → `rerank_complete` → (`rewrite_triggered`)] → (`llm_failover`) → `verification_complete` → `token` → `final_response` | `error`
+`cache_check` -> (`cache_hit`) | `route_selected` -> `plan_created` -> [`hop_started` -> `retrieval_complete` -> `rerank_complete` -> (`rewrite_triggered`)] -> (`llm_failover`) -> `verification_complete` -> `token` -> `final_response` | `error`
 
 ---
 
@@ -48,21 +48,23 @@ flowchart LR
 
 ## Real Benchmark Results (`eval/results/latest.json`)
 
-Evaluated on the 50-question **Meridian Commerce Platform** dataset (`eval/benchmark_queries.json`: 15 `single_hop`, 20 `multi_hop`, 5 `synthesis`, 5 `unanswerable`, 5 `general`) generated at `2026-12-26T06:00:47Z` with `bypass_cache=true` for quality scoring and paired 2,000-resample 95% bootstrap confidence intervals. Blind LLM judge: **`openai/gpt-oss-120b`** (independent model family via Groq).
+Evaluated on the 50-question **Meridian Commerce Platform** dataset (`eval/benchmark_queries.json`: 15 `single_hop`, 20 `multi_hop`, 5 `synthesis`, 5 `unanswerable`, 5 `general`) generated at `2026-12-26T06:00:47Z` with `bypass_cache=true` and paired 2,000-resample 95% bootstrap confidence intervals.
 
-### Headline Comparison (`n = 50` paired queries)
+### Headline Deterministic Comparison (`n = 50` paired queries)
 
-| Metric | StreamHop Agentic | Naive RAG Baseline | Delta (AG − NV) | 95% Bootstrap CI | Significant? |
+| Metric | StreamHop Agentic | Naive RAG Baseline | Delta (AG - NV) | 95% Bootstrap CI | Significant? |
 |---|---:|---:|---:|---:|---|
 | **Doc Recall** | **97.3%** | 92.7% | **+4.7 pp** | [+1.0, +9.7] pp | **Yes (`SIG +`)** |
 | **All-Sources Hit Rate** | **94.0%** | 84.0% | **+10.0 pp** | [+2.0, +20.0] pp | **Yes (`SIG +`)** |
 | **Fact Recall** | **86.8%** | 79.7% | **+7.1 pp** | [+1.0, +14.4] pp | **Yes (`SIG +`)** |
 | **Citation Validity** | 96.0% | 96.0% | 0.0 pp | [-8.0, +8.0] pp | No |
-| **Abstention Accuracy** (`unanswerable`, n=5) | **60.0%** | 20.0% | +40.0 pp | — | — |
-| **Route Accuracy** (Agentic) | **88.0%** | — | — | — | — |
-| **Blind Judge Answer Correctness** (n=19 paired)* | 92.1% | 89.5% | +2.6 pp | [-5.3, +10.5] pp | No |
-| **Blind Judge Faithfulness** (n=19 paired)* | 45.6% | 39.9% | +5.7 pp | [-6.1, +19.3] pp | No |
-| **Blind Judge Citation Precision** (n=19 paired)* | 37.4% | 29.4% | +8.1 pp | [0.0, +20.4] pp | No |
+| **Route Accuracy** | **88.0%** | n/a | n/a | n/a | n/a |
+
+**Key category and resilience wins:**
+- **`synthesis` All-Sources Hit Rate:** **60.0%** vs **0.0%** (Naive top-4 single-shot failed to gather all required documents on every synthesis query; Doc Recall **80.0%** vs **53.3%**).
+- **`general` query token savings:** **62%** fewer tokens (`727.2` vs `1,919.8` avg tokens) via 0-hop retrieval bypass (`100.0%` route accuracy on `general`, `multi_hop`, and `synthesis`).
+- **Live failover resilience:** **7** provider failovers absorbed during the 50-question run (`6` Agentic, `1` Naive) with zero failed queries.
+- **Verified live E2E exact-repeat cache hit:** **`853ms` / `0` tokens** vs **`27.83s` / `12,343` tokens** bypassed (**`32.6x` speedup**).
 
 ### Per-Category Breakdown
 
@@ -71,15 +73,34 @@ Evaluated on the 50-question **Meridian Commerce Platform** dataset (`eval/bench
 | `single_hop` (15) | 100.0% / 100.0% | 100.0% / 100.0% | 87.8% / 84.4% | 66.7% | 1.33 / 13.3% | 11.66s / 2.62s |
 | `multi_hop` (20) | **98.3%** / 93.3% | **95.0%** / 85.0% | **88.6%** / 85.1% | 100.0% | 2.55 / 30.0% | 22.99s / 2.17s |
 | `synthesis` (5) | **80.0%** / 53.3% | **60.0%** / 0.0% | **90.2%** / 82.9% | 100.0% | 2.20 / 0.0% | 19.10s / 2.38s |
-| `unanswerable` (5) | 100.0% / 100.0% | 100.0% / 100.0% | **60.0%** / 20.0% | 80.0% | 1.20 / 100.0% | 22.46s / 1.89s |
+| `unanswerable` (5) | 100.0% / 100.0% | 100.0% / 100.0% | 60.0% / 20.0% | 80.0% | 1.20 / 100.0% | 22.46s / 1.89s |
 | `general` (5) | 100.0% / 100.0% | 100.0% / 100.0% | 100.0% / 100.0% | 100.0% | 0.00 / 0.0% | 3.50s / 2.23s |
 
-### Cost, Resilience & Semantic Cache Probe
-- **Latency & Tokens:** Agentic p50 `18.26s` / p95 `43.66s` (`10,692.1` avg tokens, `1.76` avg hops, `26.0%` rewrite rate) vs Naive p50 `2.28s` / p95 `5.45s` (`2,021.3` avg tokens). On `general` queries, Agentic skipped retrieval completely (`0` hops, `727.2` avg tokens vs Naive's `1,919.8`).
-- **Live Failovers Absorbed:** `6` Agentic and `1` Naive requests failed over cleanly from primary to fallback during the run with zero failed queries.
-- **Semantic Cache Speedup Probe (`5` paraphrase pairs, threshold `0.94`):** `0/5` paraphrase hits (`mean_similarity=0.8426`; first-pass p50 `586.76 ms` reflecting cached exact queries, paraphrase p50 `28.49s`). A `0.94` cosine threshold favors precision (preventing false hits across distinct technical queries) over paraphrase recall.
+---
 
-> **Methodological caveats (*):** Judge metrics covered `26/50` Agentic and `26/50` Naive runs (`19` paired) due to free-tier judge API limits, and `BlindLLMJudge` audited `280`-char citation excerpts rather than full chunk text (conservatively penalizing claims supported outside the truncated excerpt window).
+## Known Limitations & Production Scaling Roadmap
+
+### Evaluation Caveats
+- `BlindLLMJudge` (`openai/gpt-oss-120b`, independent model family) evaluated **`19/50` paired queries** (`26/50` per mode) before hitting Groq's 200k daily token cap, scoring **`92.1%` vs `89.5%` answer correctness** and **`100%` on `unanswerable`**.
+- Because the judge audited **`280`-char UI citation excerpts** rather than full chunk bodies, faithfulness and citation precision are conservatively undercounted in `latest.json` (and excluded from the headline table above to avoid misleading skimmers).
+- The initial narrow abstention substring matcher undercounted natural refusals (`60%` vs the judge's `100%`). `_ABSTENTION_PHRASES` in `eval/scoring.py` has been expanded for future runs without overwriting the recorded `latest.json` artifact.
+
+### Cache Threshold vs Paraphrase Recall
+- In the 5-pair paraphrase probe, the strict **`0.94`** cosine threshold produced **`0/5` hits** (`mean_similarity=0.8426`; first-pass p50 `586.76 ms` vs paraphrase p50 `28.49s`).
+- That precision bias is intentional: lowering the threshold risks cross-incident cache poisoning (e.g., serving `INC-2026-014` for an `INC-2026-021` query), while exact and near-exact repeats deliver the **`32.6x`** speedup (`853ms`, `0` tokens).
+
+### Latency & Token Tradeoff
+- Overall cold Agentic p50 is `18.26s` / p95 `43.66s` (`10,692.1` avg tokens, `1.76` avg hops, `26.0%` rewrite rate) versus Naive's p50 `2.28s` / p95 `5.45s` (`2,021.3` avg tokens). Cold multi-hop p50 (`22.99s`) is dominated by **CPU ONNX cross-encoder reranking** (~4s/hop on 2 WSL2 CPU threads) plus **serial LLM calls**.
+- **Production optimizations:**
+  1. Fuse the **Router + Planner** into a single structured LLM call.
+  2. **Confidence-gate the Grader** using cross-encoder logits so high-confidence hops skip an extra LLM call.
+  3. Move ONNX reranking to **GPU or INT8 batched inference** (cutting per-hop rerank from seconds to tens of milliseconds).
+  4. Run the **Verifier asynchronously** for non-critical routes while streaming primary answers immediately.
+
+### Scaling Beyond the Starter Fixture (100k+ Docs)
+- Swap Pathway's `BruteForceKnnFactory` (`O(N)`) for an **HNSW / USearch ANN index**.
+- Replace Redis linear NumPy cosine scans with **RediSearch HNSW** vector indexing.
+- Replace global `index_version` invalidation with **document-level inverted cache invalidation** (`filename -> dependent cache keys`) so single-file edits evict only affected entries instead of flushing the whole cache.
 
 ---
 
@@ -102,7 +123,7 @@ docker compose up -d --build
 
 ### 3. Run verification tests & benchmarks
 ```bash
-# Lint + full test suite (40 unit, Redis, security, and live Pathway tests)
+# Lint + full test suite (unit, Redis, security, and live Pathway tests)
 docker exec streamhop-backend sh -c "ruff check --ignore EXE002,BLE001 app tests && pytest -v"
 
 # Re-run automated 50-question benchmark (resumable via checkpoint.jsonl)
@@ -142,7 +163,7 @@ python eval/run_eval.py --fresh --delay 1.0
 │   │   ├── api/                  # routes_query.py, routes_docs.py, routes_system.py
 │   │   ├── services/             # pathway_client, reranker, semantic_cache, llm_gateway
 │   │   └── agent/                # state, router, planner, grader, verifier, orchestrator
-│   └── tests/                    # 40 pytest checks (breaker, cache, live index, orchestrator, eval)
+│   └── tests/                    # Automated checks (breaker, cache, live index, orchestrator, eval)
 ├── eval/                         # scoring.py, run_eval.py, 50-question benchmark_queries.json
 └── frontend/                     # React 18 + TypeScript + Vite + Tailwind + Nginx SSE proxy
 ```

@@ -31,6 +31,14 @@ _ABSTENTION_PHRASES = (
     "not available in",
     "no information in",
     "no evidence in",
+    "no record of",
+    "do not provide",
+    "does not provide",
+    "not documented",
+    "no documentation",
+    "not present in",
+    "outside the provided",
+    "beyond the provided",
 )
 
 JUDGE_SYSTEM_PROMPT = """You are a strict, blind, reference-anchored RAG Evaluation Judge.

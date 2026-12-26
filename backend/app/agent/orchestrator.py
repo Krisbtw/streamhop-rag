@@ -730,8 +730,12 @@ class AgentOrchestrator:
             telemetry=telemetry,
         )
 
-        # Do not pollute semantic cache with chaos-tested responses or missing index versions.
-        if index_version is not None and not state.simulate_primary_failure:
+        # Do not pollute semantic cache when bypassing cache, chaos-testing, or missing index versions.
+        if (
+            index_version is not None
+            and not state.bypass_cache
+            and not state.simulate_primary_failure
+        ):
             await self._cache.store(
                 query=state.query,
                 mode=state.mode,
