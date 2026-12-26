@@ -41,11 +41,12 @@ data/live_docs/*.tmp
 data/live_docs/.~*
 data/live_docs/_verify_*.md
 
-# Evaluation transient artifacts (keep .gitkeep)
+# Evaluation transient artifacts (keep .gitkeep and published latest.json)
 eval/results/*.json
 eval/results/*.jsonl
 eval/results/*.md
 !eval/results/.gitkeep
+!eval/results/latest.json
 
 # Pathway local cache / persistence
 Cache/
