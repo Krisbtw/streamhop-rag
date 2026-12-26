@@ -32,6 +32,18 @@ flowchart LR
 
 ---
 
+## Observability Console
+
+### Multi-Hop Trace & Interactive Citations
+![StreamHop Query Workbench showing a multi-hop SSE trace waterfall, telemetry strip, grounded answer, and highlighted citation card](docs/assets/workbench-multihop.png)
+*Live multi-hop trace (`req-8327fd1ea13d`, `Bypass cache` enabled): shows health status badges (`Pathway 3`, `Redis 101`, `PRI closed`, `FB closed`), the `BYPASSED` cache card, grounded inline code spans, highlighted citation `[1]`, and the 9-span horizontal waterfall timeline (`29.50s`, `100%` verifier score).*
+
+### 50-Question Paired Benchmark Dashboard
+![StreamHop Benchmarks Dashboard showing 50-question Agentic vs Naive metrics, paired 95% bootstrap confidence intervals, per-category breakdown, and semantic cache probe](docs/assets/benchmarks-dashboard.png)
+*Paired evaluation report (`n = 50`, 2,000-resample 95% bootstrap CIs): highlights statistically significant gains in Doc Recall (`+4.7 pp`), All-Sources Hit Rate (`+10.0 pp`), and Fact Recall (`+7.1 pp`), alongside per-category metrics, latency/token efficiency, and the `32.6x` exact-repeat cache hit probe.*
+
+---
+
 ## Key Systems Decisions & Tradeoffs
 
 | Decision | Tradeoff / Rationale |
